@@ -1,0 +1,72 @@
+/**
+ * 인증 API.
+ *
+ * 세션 쿠키는 HttpOnly·SameSite=Lax로 내린다. 프로덕션에서는 Secure가 붙는다.
+ */
+import { Body, Controller, Get, Inject, Post, Req, Res } from '@nestjs/common';
+import type { Response } from 'express';
+import { z } from 'zod';
+import { ApiError } from '../common/errors.js';
+import { AuthService, SESSION_TTL_MS } from './auth.service.js';
+import { Auth, AuthedRequest, Public, SESSION_COOKIE, type AuthContext } from './auth.guard.js';
+import { DevIdentityProvider, type IdentityProvider } from './identity-provider.js';
+
+const loginSchema = z.object({ code: z.string().min(1) });
+
+@Controller('v1/auth')
+export class AuthController {
+  private readonly provider: IdentityProvider;
+
+  constructor(@Inject(AuthService) private readonly auth: AuthService) {
+    // 공급자 선정은 ADR-0007에서 열어 둔 상태다. 그때까지 로컬 공급자를 쓴다.
+    this.provider = new DevIdentityProvider();
+  }
+
+  @Public()
+  @Post('login')
+  async login(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
+    const parsed = loginSchema.safeParse(body);
+    if (!parsed.success) throw new ApiError('VALIDATION_FAILED', '로그인 요청이 올바르지 않습니다.');
+
+    const { token, context } = await this.auth.login(this.provider, parsed.data.code);
+    res.cookie(SESSION_COOKIE, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: SESSION_TTL_MS,
+      path: '/',
+    });
+    return { user_id: context.userId, tenant_id: context.tenantId };
+  }
+
+  @Get('me')
+  async me(@Auth() auth: AuthContext) {
+    return {
+      user_id: auth.userId,
+      tenant_id: auth.tenantId,
+      reauth_required_for_sensitive: !this.isFresh(auth),
+    };
+  }
+
+  @Post('logout')
+  async logout(@Req() req: AuthedRequest, @Res({ passthrough: true }) res: Response) {
+    const cookie = req.headers.cookie ?? '';
+    const token = cookie
+      .split(';')
+      .map((p) => p.trim())
+      .find((p) => p.startsWith(`${SESSION_COOKIE}=`))
+      ?.slice(SESSION_COOKIE.length + 1);
+    if (token) await this.auth.logout(decodeURIComponent(token));
+    res.clearCookie(SESSION_COOKIE, { path: '/' });
+    return { status: 'logged_out' };
+  }
+
+  private isFresh(auth: AuthContext): boolean {
+    try {
+      this.auth.assertFreshAuth(auth);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}

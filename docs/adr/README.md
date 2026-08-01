@@ -10,3 +10,4 @@
 | [0004](0004-fsm-owns-question-policy.md) | 질문 정책은 상태 머신이 소유하고 LLM은 표현만 담당한다 | 채택 |
 | [0005](0005-pgvector.md) | 벡터 검색은 전용 DB 없이 pgvector로 한다 | 채택 |
 | [0006](0006-ephemeral-storage-path.md) | 비기억 모드는 삭제가 아니라 별도 저장 경로로 구현한다 | 채택 |
+| [0007](0007-identity-provider-seam.md) | 신원 공급자를 인터페이스 뒤에 두고 세션 계층을 먼저 만든다 | 채택 |

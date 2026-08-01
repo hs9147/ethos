@@ -2,13 +2,12 @@
  * 오늘의 질문 API. docs/ethos-api-spec.md "커뮤니티"
  *
  * ADR-0003: 이 컨트롤러의 어떤 응답에도 user_id는 나타나지 않는다.
- * 작성자 식별은 community_member_id로만 이루어진다.
+ * 작성자 식별은 인증 컨텍스트의 communityMemberId로만 이루어진다.
  */
-import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
-import { Headers, Inject } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { ApiError } from '../common/errors.js';
-import { requireUser } from '../common/current-user.js';
+import { Auth, Public, type AuthContext } from '../auth/auth.guard.js';
 import { CommunityService } from './community.service.js';
 
 const writeAnswerSchema = z.object({
@@ -27,7 +26,8 @@ const reportSchema = z.object({
 export class CommunityController {
   constructor(@Inject(CommunityService) private readonly community: CommunityService) {}
 
-  /** 비로그인 열람 허용 엔드포인트. */
+  /** 비로그인 열람 허용 엔드포인트 (API 명세의 유일한 예외). */
+  @Public()
   @Get('today')
   async today() {
     const question = await this.community.today();
@@ -36,8 +36,7 @@ export class CommunityController {
   }
 
   @Post('answers')
-  async write(@Body() body: unknown, @Headers('x-member-id') memberHeader?: string) {
-    const memberId = requireUser(memberHeader);
+  async write(@Auth() auth: AuthContext, @Body() body: unknown) {
     const parsed = writeAnswerSchema.safeParse(body);
     if (!parsed.success) {
       throw new ApiError('VALIDATION_FAILED', '요청 형식이 올바르지 않습니다.', {
@@ -46,7 +45,7 @@ export class CommunityController {
     }
     const answer = await this.community.writeAnswer({
       questionId: parsed.data.question_id,
-      memberId,
+      memberId: auth.communityMemberId,
       displayName: parsed.data.display_name,
       body: parsed.data.body,
       share: parsed.data.share,
@@ -55,6 +54,7 @@ export class CommunityController {
     return { answer_id: answer.id, shared: answer.shared, decision_prompt: { suggest: true } };
   }
 
+  @Public()
   @Get('questions/:id/answers')
   async feed(
     @Param('id') questionId: string,
@@ -66,29 +66,27 @@ export class CommunityController {
   }
 
   @Put('answers/:id/vote')
-  async vote(@Param('id') answerId: string, @Headers('x-member-id') memberHeader?: string) {
-    const memberId = requireUser(memberHeader);
-    return { vote_count: await this.community.vote(answerId, memberId) };
+  async vote(@Auth() auth: AuthContext, @Param('id') answerId: string) {
+    return { vote_count: await this.community.vote(answerId, auth.communityMemberId) };
   }
 
   @Delete('answers/:id/vote')
-  async unvote(@Param('id') answerId: string, @Headers('x-member-id') memberHeader?: string) {
-    const memberId = requireUser(memberHeader);
-    return { vote_count: await this.community.unvote(answerId, memberId) };
+  async unvote(@Auth() auth: AuthContext, @Param('id') answerId: string) {
+    return { vote_count: await this.community.unvote(answerId, auth.communityMemberId) };
   }
 
   @Post('answers/:id/reports')
-  async report(
-    @Param('id') answerId: string,
-    @Body() body: unknown,
-    @Headers('x-member-id') memberHeader?: string,
-  ) {
-    const memberId = requireUser(memberHeader);
+  async report(@Auth() auth: AuthContext, @Param('id') answerId: string, @Body() body: unknown) {
     const parsed = reportSchema.safeParse(body);
     if (!parsed.success) {
       throw new ApiError('VALIDATION_FAILED', '신고 사유가 올바르지 않습니다.');
     }
-    await this.community.report(answerId, memberId, parsed.data.reason, parsed.data.detail);
+    await this.community.report(
+      answerId,
+      auth.communityMemberId,
+      parsed.data.reason,
+      parsed.data.detail,
+    );
     return { status: 'received' };
   }
 }
