@@ -1,0 +1,12 @@
+# 의사결정 기록 (ADR)
+
+양식과 규칙은 `docs/dev-principles.md` §3 참조. 기존 ADR은 수정하지 않으며, 번복은 새 ADR로 대체한다.
+
+| 번호 | 제목 | 상태 |
+|---|---|---|
+| [0001](0001-modular-monolith.md) | Core는 모듈러 모놀리스, AI 서비스만 분리한다 | 채택 |
+| [0002](0002-purchase-only-credits.md) | 크레딧은 구매 전용 유료 재화로, 추가 전용 원장으로 관리한다 | 채택 |
+| [0003](0003-community-db-separation.md) | 커뮤니티 DB를 물리 분리하고 일방향 익명 매핑을 쓴다 | 채택 |
+| [0004](0004-fsm-owns-question-policy.md) | 질문 정책은 상태 머신이 소유하고 LLM은 표현만 담당한다 | 채택 |
+| [0005](0005-pgvector.md) | 벡터 검색은 전용 DB 없이 pgvector로 한다 | 채택 |
+| [0006](0006-ephemeral-storage-path.md) | 비기억 모드는 삭제가 아니라 별도 저장 경로로 구현한다 | 채택 |
