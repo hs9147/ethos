@@ -1,0 +1,345 @@
+# Ethos API 명세 (v1)
+
+아키텍처(`ethos-architecture.md`)와 데이터 모델(`ethos-data-model.md`)을 전제로 한 Core API의 REST 명세다. 클라이언트는 Next.js PWA 하나이며, 외부 공개 API가 아니므로 하위 호환보다 명료함을 우선한다. 경로 접두어는 `/v1`.
+
+## 공통 규약
+
+**인증.** OIDC 로그인 후 서버 세션 + HttpOnly 쿠키. 모든 엔드포인트는 인증 필수이며, 예외는 `GET /v1/community/today`(비로그인 열람 허용)뿐이다. 민감 작업(내보내기·삭제·결제)은 10분 이내 재인증을 요구하고, 미충족 시 `401 REAUTH_REQUIRED`.
+
+**멱등성.** 부작용이 있는 POST는 `Idempotency-Key` 헤더를 받는다. 같은 키의 재요청은 최초 응답을 그대로 반환한다. 결제·크레딧·세션 시작에서는 필수, 그 외는 권장.
+
+**오류 형식.**
+
+```json
+{
+  "error": {
+    "code": "INSUFFICIENT_CREDITS",
+    "message": "크레딧이 부족합니다. 깊은 결정에는 5크레딧이 필요합니다.",
+    "detail": { "required": 5, "balance": 2 }
+  }
+}
+```
+
+| HTTP | 코드 예 |
+|---|---|
+| 400 | `VALIDATION_FAILED`, `PII_DETECTED` |
+| 401 | `UNAUTHENTICATED`, `REAUTH_REQUIRED` |
+| 402 | `INSUFFICIENT_CREDITS` |
+| 403 | `FORBIDDEN`, `CONSENT_REQUIRED` |
+| 404 | `NOT_FOUND` (권한 없는 리소스도 404로 응답해 존재를 노출하지 않음) |
+| 409 | `ALREADY_EXISTS`, `INVALID_STATE`, `IDEMPOTENCY_CONFLICT` |
+| 422 | `SAFETY_LIMITED` (안전 게이트로 기능 제한) |
+| 429 | `RATE_LIMITED` |
+
+**페이지네이션.** 커서 방식. `?limit=20&cursor=...` → 응답에 `next_cursor` (없으면 마지막 페이지).
+
+**시간.** 모두 RFC3339 UTC. 클라이언트가 표시 시간대를 변환한다.
+
+## 결정 케이스
+
+### `POST /v1/decision-cases` — 결정 생성
+
+```json
+// 요청
+{
+  "title": "동생에게 대표를 넘길지",
+  "retention_mode": "standard",          // "ephemeral" = 비기억 모드
+  "tenant_id": "tn_..."                  // 생략 시 개인 테넌트
+}
+// 201 응답
+{
+  "id": "dc_...",
+  "status": "framing",
+  "retention_mode": "standard",
+  "created_at": "2026-08-01T09:00:00Z"
+}
+```
+
+### `GET /v1/decision-cases` — 목록
+
+`?status=exploring&limit=20`. 응답 항목은 제목·상태·기한·회고 예정일 요약만.
+
+### `GET /v1/decision-cases/{id}` — 상세
+
+케이스와 하위 리소스(선택지·가정·증거·이해관계자·스냅샷 목록)를 한 번에 반환한다. 클라이언트 화면 단위와 일치시켜 N+1 호출을 피한다.
+
+## 대화 세션
+
+### `POST /v1/decision-cases/{id}/sessions` — 세션 시작 (크레딧 소비 지점)
+
+```json
+// 요청  (Idempotency-Key 필수)
+{ "mode": "deep" }                       // quick=1, deep=5, family=20 크레딧
+// 201 응답
+{
+  "session_id": "cs_...",
+  "mode": "deep",
+  "fsm_state": "safety_check",
+  "credits_consumed": 5,
+  "wallet_balance": 7
+}
+// 402 응답: INSUFFICIENT_CREDITS → 클라이언트는 크레딧 구매 시트로 유도
+```
+
+크레딧 차감과 세션 생성은 단일 트랜잭션이다. 안전 게이트로 세션이 조기 종료되면(`halt_and_refer`) 서버가 자동으로 `refund` 원장 행을 기록한다.
+
+### `POST /v1/sessions/{id}/answers` — 답변 제출과 다음 질문
+
+기획서의 `questions/next`를 답변 제출과 하나로 합쳤다. 클라이언트 관점에서 두 행위는 항상 함께 일어난다.
+
+```json
+// 요청
+{
+  "answer": "영업은 잘하지만 재무 경험은 부족합니다.",
+  "skipped": false
+}
+// 200 응답
+{
+  "question": {
+    "id": "qe_...",
+    "stage": "assumption_check",
+    "question_type": "disconfirming_evidence",
+    "text": "어떤 사실이 확인되면 현재 생각을 바꾸겠습니까?",
+    "why": "현재 선택을 지지하는 근거만 제시되어 반대 근거를 점검합니다.",
+    "memory_used": [
+      { "id": "mi_...", "summary": "가족의 자립 (2026년 5월 승인)" }
+    ]
+  },
+  "progress": { "stage_index": 7, "stage_total": 11 },
+  "interim_summary": null,               // 3~5개 질문마다 요약 객체가 옴
+  "memory_candidate": null               // 기억 후보가 생기면 아래 형태로 옴
+}
+// memory_candidate 예
+{
+  "id": "mi_...",
+  "summary": "가족 관계를 보존하되 역할 책임은 분명히 한다",
+  "scope_options": ["all", "family_business", "this_case", "discard"]
+}
+```
+
+안전 게이트 발동 시 `200`이 아니라 `422 SAFETY_LIMITED`와 안내 페이로드(전문가 연결 정보)를 반환하고 세션 상태를 종료로 전이한다.
+
+### `POST /v1/sessions/{id}/checkpoint` — 중간 요약 확정
+
+사용자가 중간 요약을 확인·수정하면 `decision_snapshots(kind='checkpoint')`로 고정한다.
+
+### `POST /v1/sessions/{id}/end` — 세션 종료
+
+비기억 세션이면 이 호출(또는 24시간 TTL)로 Redis 버퍼가 삭제된다. 응답에 `ephemeral_purged: true`를 명시해 클라이언트가 사용자에게 확인시킨다.
+
+## Decision Card·결심·회고
+
+### `POST /v1/decision-cases/{id}/commit` — 결정 확정
+
+```json
+// 요청
+{
+  "chosen_option_id": "op_...",
+  "statement": "90일 제한 권한 위임 실험을 진행한다",   // 사용자 자신의 언어로 작성 (AI 문구 승인이 아님)
+  "actions": [
+    { "action": "평가 기준 합의", "due_date": "2026-08-15" }
+  ],
+  "review_date": "2026-11-01"
+}
+// 201 응답: kind='card' 스냅샷 생성
+{ "card_id": "ds_...", "review_date": "2026-11-01" }
+```
+
+`statement`는 필수이며 서버는 AI 생성 문구의 그대로 제출을 막지 않지만, UI는 직접 입력을 기본으로 한다(“사용자가 선택했다”로 기록하는 윤리 규칙).
+
+### `GET /v1/decision-cases/{id}/card` — Decision Card 조회
+
+### `POST /v1/decision-cases/{id}/reviews` — 회고 작성 (무료)
+
+```json
+// 요청 (경량 회고)
+{
+  "kind": "light",
+  "went_well": "권한 위임 범위를 명확히 한 것",
+  "differed": "재무 판단 속도가 예상보다 느림",
+  "next_check": "월별 현금흐름 검토 지속 여부"
+}
+// 201 응답
+{ "review_id": "or_...", "snapshot_compared": "ds_..." }
+```
+
+회고는 크레딧을 소비하지 않는다. 응답의 `snapshot_compared`는 회고가 어느 시점 기록과 비교되었는지 명시한다(결과편향 방지 설계).
+
+## 설명 가능성
+
+### `GET /v1/decision-cases/{id}/explanation`
+
+케이스 전체에서 사용된 기억·규칙·모델을 반환한다.
+
+```json
+{
+  "memories_used": [
+    { "id": "mi_...", "summary": "...", "approved_at": "...", "times_used": 3 }
+  ],
+  "not_used": ["AFO 원시 계좌 내역", "비공개 가족 구성원 대화"],
+  "models": [ { "id": "...", "role": "question_generation" } ],
+  "policy_rules_fired": ["one_question_per_turn", "no_repeat_paraphrase"]
+}
+```
+
+## 기억
+
+| 메서드·경로 | 동작 |
+|---|---|
+| `GET /v1/memories?status=approved&kind=principle` | 목록 (출처·작성일·적용 범위·신뢰도·사용 이력 포함) |
+| `POST /v1/memories/{id}/approve` | 후보 승인. body `{ "scope": "family_business" }` |
+| `POST /v1/memories/{id}/reject` | 후보 거절 (즉시 파기 대기) |
+| `PATCH /v1/memories/{id}` | 요약문·적용 범위 수정 (재임베딩 트리거) |
+| `DELETE /v1/memories/{id}` | 삭제. 임베딩 CASCADE, 감사 기록 |
+
+## 크레딧·결제
+
+### `GET /v1/credits/products`
+
+```json
+{ "products": [
+  { "id": "starter_3", "credits": 3, "price_krw": 3900 },
+  { "id": "pack_10",   "credits": 10, "price_krw": 9900 }
+] }
+```
+
+### `POST /v1/credits/orders` — 주문 생성
+
+```json
+// 요청 (Idempotency-Key 필수)
+{ "product_id": "pack_10" }
+// 201 응답: PG 위젯 구동에 필요한 파라미터
+{ "order_id": "co_...", "amount_krw": 9900, "pg_client_key": "..." }
+```
+
+### `POST /v1/credits/orders/webhook` — PG 웹훅 (서버 간)
+
+서명 검증 → `pg_payment_key` 기준 멱등 확인 → `credit_orders.status='paid'` + 원장 `purchase` 행 + 지갑 갱신을 단일 트랜잭션으로. 실패 시 5xx를 반환해 PG 재시도에 위임한다.
+
+### `GET /v1/credits/wallet`
+
+```json
+{
+  "balance": 12,
+  "expiring": [ { "amount": 3, "expires_at": "2027-02-01T00:00:00Z" } ]
+}
+```
+
+### `GET /v1/credits/transactions` — 원장 내역 (커서 페이지네이션)
+
+## 커뮤니티 (오늘의 질문)
+
+Community 모듈은 요청 컨텍스트에서 `community_member_id`만 받는다. 이 절의 어떤 응답에도 `user_id`는 나타나지 않는다.
+
+### `GET /v1/community/today` — 오늘의 질문 (비로그인 허용)
+
+```json
+{
+  "question": {
+    "id": "dq_...",
+    "text": "지금 피하고 있는 대가는 무엇인가요?",
+    "date": "2026-08-01"
+  },
+  "my_answer": null,                     // 로그인 시 내 답변 포함
+  "answer_count": 128
+}
+```
+
+### `POST /v1/community/answers` — 답변 작성
+
+```json
+// 요청
+{
+  "question_id": "dq_...",
+  "body": "확장을 미루면서 잃고 있는 기회비용을 외면하고 있었다.",
+  "share": true                          // false면 개인 기록으로만 저장 (Core가 아니라 Community DB의 비공개 행)
+}
+// 400 응답 (게시 전 PII 검사 실패)
+{
+  "error": {
+    "code": "PII_DETECTED",
+    "message": "실명 또는 연락처로 보이는 내용이 있어 게시를 보류했습니다.",
+    "detail": { "spans": [ { "start": 12, "end": 15, "kind": "person_name" } ] }
+  }
+}
+```
+
+같은 질문에 답변은 1회(`409 ALREADY_EXISTS`), 수정은 `PATCH /v1/community/answers/{id}`(재검사 수행).
+
+### `GET /v1/community/questions/{id}/answers?sort=top` — 답변 피드
+
+`sort=top`(추천 랭킹 캐시) 또는 `sort=recent`. 응답 항목: `id`, `body`, `display_name`, `vote_count`, `my_vote`, `created_at`.
+
+### `PUT /v1/community/answers/{id}/vote` · `DELETE .../vote` — 추천·취소
+
+PUT 멱등(재호출해도 1표). 자기 답변에는 `403`.
+
+### `POST /v1/community/answers/{id}/reports` — 신고
+
+body `{ "reason": "pii", "detail": "..." }`. 동일 신고자 중복은 멱등 처리.
+
+### 결정 유입 연결
+
+답변 작성 응답에 `decision_prompt` 필드가 올 수 있다.
+
+```json
+{ "answer_id": "da_...", "decision_prompt": { "suggest": true } }
+```
+
+서버는 제안 여부만 보낸다. 답변 본문이 결정 케이스로 복사되는 일은 없으며, 클라이언트가 “이 주제로 결정을 시작할까요?” 화면으로 이동만 시킨다(데이터 비이동 원칙).
+
+## 데이터 권리
+
+| 메서드·경로 | 동작 |
+|---|---|
+| `POST /v1/exports` | 전체 데이터 내보내기 생성 (비동기). 재인증 필수 |
+| `GET /v1/exports/{id}` | 상태 조회 → 완료 시 사전 서명 URL (24시간 유효) |
+| `DELETE /v1/me` | 계정 삭제. body로 커뮤니티 답변 처리 선택 `{ "community_answers": "delete" \| "detach" }`. 재인증 필수, 30일 유예 고지 |
+| `GET /v1/consents` · `PUT /v1/consents/{purpose}` | 목적별 동의 조회·변경 (`long_term_memory` 철회 시 기억 기능 즉시 비활성) |
+
+## 통합 (차기 단계 — 목업 계약)
+
+### `POST /v1/integrations/{app}/requests`  (`app` = `mentor` | `afo`)
+
+요청 본문은 기획서의 **Decision Envelope** 스키마만 허용한다. JSON Schema로 검증하며, 스키마 외 필드는 `400`으로 거부한다(원문 대화 등이 실수로 실릴 수 없음).
+
+```json
+// 요청
+{
+  "decision_case_id": "dc_...",
+  "requested_scopes": { "afo": ["cashflow_scenario"] }
+}
+// 202 응답 (MVP 목업)
+{ "request_id": "ir_...", "status": "mocked", "summary": { "...": "..." } }
+```
+
+호출 전제: 해당 케이스에 유효한 `integration_grant`가 있어야 하며(`403 CONSENT_REQUIRED`), 승인 UI에서 케이스 단위로 부여한다.
+
+## 안전·운영 (Admin, 별도 권한)
+
+| 메서드·경로 | 동작 |
+|---|---|
+| `GET /v1/admin/quality/questions` | 질문 유용성 평점·중복률·단계 이탈 대시보드 데이터 |
+| `GET /v1/admin/moderation/reports` | 신고 큐 |
+| `POST /v1/admin/moderation/answers/{id}` | `{ "action": "hide" \| "remove" \| "restore" }` |
+| `POST /v1/admin/messages/{id}/unlock` | 원문 열람 요청. `reason` 필수, `audit_events` 기록, 시간제한 토큰 발급 |
+
+운영자 API는 별도 RBAC 역할 + MFA 세션에서만 접근 가능하다.
+
+## 속도 제한 기준값 (초기 가설)
+
+| 대상 | 제한 |
+|---|---|
+| 답변 제출 (`/sessions/*/answers`) | 사용자당 분당 10회 |
+| 커뮤니티 답변 작성 | 사용자당 일 5회 (질문은 하루 1개지만 수정 포함) |
+| 추천 | 사용자당 분당 30회 |
+| 주문 생성 | 사용자당 분당 3회 |
+| 전체 API | IP당 분당 300회 (WAF) |
+
+## 이 명세가 고정하는 계약 요약
+
+1. 크레딧 소비 지점은 세션 시작 하나뿐이고, 회고·기억 관리·커뮤니티는 과금이 없다.
+2. 안전 게이트는 오류가 아니라 `422 SAFETY_LIMITED`라는 명시적 상태이며, 자동 환불을 동반한다.
+3. 커뮤니티 API의 어떤 응답에도 `user_id`가 없고, 답변 본문이 결정 도메인으로 복사되는 엔드포인트는 존재하지 않는다.
+4. Mentor·AFO로 나가는 유일한 페이로드는 JSON Schema로 검증되는 Decision Envelope다.
+5. 파괴적 작업(내보내기·삭제·결제)은 재인증과 멱등 키를 요구한다.
