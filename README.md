@@ -1,1 +1,54 @@
-# ethos
+# Ethos
+
+의사결정 철학을 위한 질문형 AI. 답을 대신 내리지 않고, 사용자가 자신의 기준과 가정을
+질문으로 명료화하고 결정 후 회고까지 완주하도록 돕는다.
+
+## 문서
+
+| 문서 | 내용 |
+|---|---|
+| [기획](docs/ethos-proposal.md) | 제품 전략, 크레딧 수익 모델, 오늘의 질문, KPI |
+| [아키텍처](docs/ethos-architecture.md) | 시스템 구조와 핵심 구조 결정 |
+| [데이터 모델](docs/ethos-data-model.md) | DDL 수준 스키마와 불변식 |
+| [API 명세](docs/ethos-api-spec.md) | v1 REST 계약 |
+| [개발 원칙](docs/dev-principles.md) | 문서·현황·ADR·런북 운영 규칙 |
+| [구현 현황](docs/plan/implementation-plan.md) | 마일스톤과 작업 상태 |
+| [ADR](docs/adr/README.md) | 의사결정 기록 |
+| [런북](docs/runbook/README.md) | 배포·운영 매뉴얼 |
+
+## 구조
+
+```
+apps/core-api      Core API (NestJS 모듈러 모놀리스)
+packages/db        마이그레이션과 러너
+```
+
+AI 서비스(Python FastAPI)는 M3에서 추가된다 (ADR-0001).
+
+## 시작하기
+
+로컬 환경 세팅은 [runbook/environments.md](docs/runbook/environments.md)를 따른다. 요약:
+
+```bash
+pnpm install
+export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
+export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
+pnpm db:migrate
+pnpm --filter @ethos/core-api test    # 실제 PostgreSQL에 붙는다
+pnpm --filter @ethos/core-api dev
+```
+
+## 현재 구현된 것
+
+- 스키마 전체 (Core 7개 + Community 1개 마이그레이션)
+- 크레딧 원장: 구매·FIFO 차감·세션 환원·만료·대사 (구매 전용, 추가 전용)
+- 결정 케이스: 생성·확정·회고, 세션 시작 시 크레딧 소비, 안전 게이트 환원
+- 비기억 모드: Core DB를 거치지 않는 별도 저장 경로 + DB 트리거 방어
+- 커뮤니티: 오늘의 질문, 답변 작성, 게시 전 민감정보 게이트, 추천 순위, 신고
+
+## 아직 없는 것
+
+인증(OIDC), 질문 엔진(FSM·LLM), 결제 PG 연동, 기억 승인 플로우, Redis 버퍼,
+Admin·모더레이션 API, 웹 프런트엔드. 각 항목의 계획은 [구현 현황](docs/plan/implementation-plan.md) 참조.
+
+현재 사용자 식별은 헤더 기반 임시 구현이며 `NODE_ENV=production`에서 차단된다.

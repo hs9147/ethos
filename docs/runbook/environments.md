@@ -1,0 +1,60 @@
+# 환경과 설정
+
+값이 아니라 **키와 용도**를 적는다. 실제 값은 Secrets Manager에 있고 저장소에는 들어오지 않는다.
+
+## 환경 변수
+
+| 키 | 용도 | 비고 |
+|---|---|---|
+| `CORE_DATABASE_URL` | Core DB 연결 문자열 | 결정·기억·크레딧·감사 |
+| `COMMUNITY_DATABASE_URL` | Community DB 연결 문자열 | ADR-0003에 따라 **반드시 Core와 다른 인스턴스** |
+| `PORT` | Core API 포트 | 기본 3000 |
+| `NODE_ENV` | 실행 모드 | `production`에서는 헤더 기반 사용자 식별이 차단된다 |
+
+미구현 항목(붙는 시점): `SESSION_SECRET`·OIDC 자격증명(M2-04), `PG_*` 결제 키(M5-02), `LLM_*`(M3-02), `REDIS_URL`(M3-06에서 인메모리 버퍼를 대체할 때).
+
+## 환경
+
+| 환경 | 용도 | DB |
+|---|---|---|
+| local | 개발자 PC | 로컬 PostgreSQL 2개 DB |
+| staging | 통합 검증 | RDS, prod와 동일 구성·별도 인스턴스 |
+| prod | 운영 | RDS Multi-AZ, Core/Community 분리 |
+
+## 로컬 개발 환경 세팅
+
+Docker가 있으면 컨테이너로, 없으면 로컬 PostgreSQL로 띄운다. 아래는 로컬 설치 기준이다.
+
+```bash
+# 1. PostgreSQL 16 + pgvector
+sudo apt-get install -y postgresql-16 postgresql-16-pgvector
+
+# 2. 클러스터 기동 (postgres 사용자로)
+sudo -u postgres /usr/lib/postgresql/16/bin/initdb -D /var/lib/postgresql/ethos/data -U postgres --auth=trust
+sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D /var/lib/postgresql/ethos/data -o '-p 55432' -l /var/lib/postgresql/ethos/pg.log start
+
+# 3. 데이터베이스 생성 (ADR-0003: 두 저장소는 분리된다)
+psql -h 127.0.0.1 -p 55432 -U postgres -c "CREATE DATABASE ethos_core;" -c "CREATE DATABASE ethos_community;"
+
+# 4. 의존성과 환경 변수
+pnpm install
+cp apps/core-api/.env.example apps/core-api/.env   # 필요 시 값 수정
+export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
+export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
+
+# 5. 마이그레이션
+pnpm db:migrate
+
+# 6. 테스트 (실제 DB에 붙는다. 시작 시 데이터를 비운다)
+pnpm --filter @ethos/core-api test
+
+# 7. 서버 기동
+pnpm --filter @ethos/core-api dev
+```
+
+`pnpm db:reset`은 스키마를 통째로 비우고 다시 만든다. `NODE_ENV=production`에서는 거부된다.
+
+## 주의
+
+- **Community DB는 별도 인스턴스여야 한다.** 로컬에서 편의상 같은 클러스터의 다른 DB를 쓰지만, staging·prod에서 같은 인스턴스를 쓰면 ADR-0003의 분리 보장이 깨진다.
+- 애플리케이션 DB 역할은 `ethos_app`이다. 이 역할에는 `credit_transactions`·`audit_events`에 대한 UPDATE/DELETE 권한이 없다(ADR-0002). 마이그레이션은 소유자 권한으로 돌리되, 애플리케이션 연결은 `ethos_app`으로 붙여야 원장 불변식이 실제로 강제된다.
