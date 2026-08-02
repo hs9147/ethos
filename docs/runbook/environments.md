@@ -31,6 +31,9 @@
 
 ## 로컬 개발 환경 세팅
 
+macOS를 포함한 전체 설치 절차는 [실행 방법](../getting-started.md) 1단계를 본다.
+아래는 Linux 네이티브 기준이다.
+
 Docker가 있으면 컨테이너로, 없으면 로컬 PostgreSQL로 띄운다. 아래는 로컬 설치 기준이다.
 
 ```bash

@@ -1,10 +1,14 @@
 # 실행 방법
 
 빈 머신에서 Ethos Core API를 띄우고 제품 흐름을 끝까지 따라가 보는 순서다.
-이 문서의 명령은 모두 실제로 실행해 확인한 것이다.
+macOS와 Linux를 모두 다룬다.
 
 운영 배포는 [runbook/deploy.md](runbook/deploy.md), 환경 변수 전체 목록은
 [runbook/environments.md](runbook/environments.md)를 본다.
+
+> **검증 범위:** 4단계 이후의 애플리케이션 명령은 실제로 실행해 확인했다.
+> 1단계의 데이터베이스 설치는 Linux 네이티브(방법 C)로 확인했고,
+> Docker와 Homebrew 경로는 표준 설치 절차를 따른 것이다.
 
 ## 필요한 것
 
@@ -12,23 +16,77 @@
 |---|---|---|
 | Node.js | 22 이상 | |
 | pnpm | 10 이상 | `corepack enable`로도 설치된다 |
-| PostgreSQL | 16 + pgvector | 승인형 기억 검색에 pgvector가 필요하다 |
+| PostgreSQL | 16 이상 + pgvector | 승인형 기억 검색에 pgvector가 필요하다 |
+| Python 3 | — | 아래 예시에서 JSON을 읽는 데만 쓴다. macOS에는 기본 포함 |
 
 LLM API 키는 **필요 없다.** 질문 생성기는 목업 어댑터로 동작한다(ADR-0008).
 
-## 1. 데이터베이스
-
-Core와 Community는 운영에서 별도 인스턴스다(ADR-0003). 로컬에서는 편의상 한 클러스터의
-두 데이터베이스를 쓴다.
+### macOS 도구 설치
 
 ```bash
-# Docker가 있다면
-docker run -d --name ethos-pg -p 55432:5432 \
-  -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=ethos_core pgvector/pgvector:pg16
-docker exec ethos-pg psql -U postgres -c "CREATE DATABASE ethos_community;"
+brew install node pnpm
+corepack enable                 # pnpm을 corepack으로 쓰는 경우
 ```
 
-Docker 없이 로컬 설치본을 쓰는 경우:
+Apple Silicon과 Intel의 Homebrew 경로가 다르다(`/opt/homebrew` vs `/usr/local`).
+아래에서는 `$(brew --prefix)`로 처리한다.
+
+## 1. 데이터베이스
+
+Core와 Community는 운영에서 **별도 인스턴스**다(ADR-0003). 로컬에서도 분리해 두는 편이
+좋다 — 한 인스턴스에 두면 실수로 교차 조회하는 코드가 통과해 버린다.
+
+세 방법 중 하나를 고른다. 어느 쪽이든 마지막에 나오는 두 `export`만 맞으면 된다.
+
+### 방법 A: Docker Compose (권장 — macOS·Linux 동일)
+
+가장 간단하고, pgvector 버전 문제가 없다. macOS에서는 Docker Desktop 또는 OrbStack이 필요하다.
+
+```bash
+docker compose up -d            # 저장소 루트의 docker-compose.yml
+docker compose ps               # 두 컨테이너가 healthy인지 확인
+
+export CORE_DATABASE_URL="postgres://postgres:dev@127.0.0.1:55432/ethos_core"
+export COMMUNITY_DATABASE_URL="postgres://postgres:dev@127.0.0.1:55433/ethos_community"
+```
+
+`psql`이 필요하면 컨테이너 것을 쓰거나(`docker exec -it ethos-core-db psql -U postgres`),
+macOS에서는 `brew install libpq` 후 PATH에 추가한다.
+
+```bash
+export PATH="$(brew --prefix)/opt/libpq/bin:$PATH"
+```
+
+정리는 `docker compose down`, 데이터까지 지우려면 `docker compose down -v`.
+
+### 방법 B: macOS 네이티브 (Homebrew)
+
+Docker를 쓰지 않는 경우다. **pgvector는 PostgreSQL 메이저 버전과 맞아야 하므로**
+Homebrew의 기본 `postgresql` 포뮬러와 `pgvector`를 함께 설치하는 것이 안전하다.
+버전을 고정하고 싶다면 둘 다 같은 메이저로 맞춘다.
+
+```bash
+brew install postgresql@17 pgvector
+export PATH="$(brew --prefix)/opt/postgresql@17/bin:$PATH"   # keg-only라 PATH 필요
+brew services start postgresql@17
+
+createdb ethos_core
+createdb ethos_community
+
+# Homebrew PostgreSQL의 슈퍼유저는 'postgres'가 아니라 현재 macOS 사용자다.
+export CORE_DATABASE_URL="postgres://$(whoami)@127.0.0.1:5432/ethos_core"
+export COMMUNITY_DATABASE_URL="postgres://$(whoami)@127.0.0.1:5432/ethos_community"
+```
+
+`ERROR: extension "vector" is not available`가 나오면 pgvector가 다른 메이저 버전에
+설치된 것이다. `pg_config --version`으로 실제 연결 중인 버전을 확인하고 맞춘다.
+번거로우면 방법 A로 간다.
+
+기동·중지는 `brew services start|stop postgresql@17`.
+
+### 방법 C: Linux 네이티브 (apt)
+
+기존 PostgreSQL과 충돌하지 않도록 전용 클러스터를 55432 포트에 띄운다.
 
 ```bash
 sudo apt-get install -y postgresql-16 postgresql-16-pgvector
@@ -38,27 +96,44 @@ sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D /var/lib/postgresql/ethos/
   -o '-p 55432' -l /var/lib/postgresql/ethos/pg.log start
 psql -h 127.0.0.1 -p 55432 -U postgres \
   -c "CREATE DATABASE ethos_core;" -c "CREATE DATABASE ethos_community;"
+
+export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
+export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
 ```
 
 ## 2. 설치와 마이그레이션
 
 ```bash
 pnpm install
-
-# 소유자 연결 — 마이그레이션과 배치가 쓴다
-export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
-export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
-
-pnpm db:migrate
+pnpm db:migrate                 # 1단계에서 설정한 소유자 연결을 쓴다
 ```
 
 마지막 마이그레이션(0013)이 `ethos_app` 역할을 만든다. 애플리케이션은 소유자가 아니라
 이 역할로 붙어야 원장 추가 전용과 감사 불변이 런타임에서 강제된다.
 
+앱 연결은 소유자 URL에서 사용자 이름만 `ethos_app`으로 바꾸면 된다.
+
 ```bash
-# 앱 연결 — 서버가 쓴다
+# 방법 A (Docker Compose)
+export CORE_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_core"
+export COMMUNITY_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55433/ethos_community"
+
+# 방법 B (macOS 네이티브)
+export CORE_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:5432/ethos_core"
+export COMMUNITY_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:5432/ethos_community"
+
+# 방법 C (Linux 네이티브)
 export CORE_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_core"
 export COMMUNITY_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_community"
+```
+
+방법 A는 컨테이너가 `scram-sha-256` 인증을 쓰므로 `ethos_app`에 비밀번호가 필요하다.
+
+```bash
+psql "$CORE_DATABASE_URL" -c "ALTER ROLE ethos_app WITH PASSWORD 'dev'"
+psql "$COMMUNITY_DATABASE_URL" -c "ALTER ROLE ethos_app WITH PASSWORD 'dev'"
+export CORE_APP_DATABASE_URL="postgres://ethos_app:dev@127.0.0.1:55432/ethos_core"
+export COMMUNITY_APP_DATABASE_URL="postgres://ethos_app:dev@127.0.0.1:55433/ethos_community"
 ```
 
 > 앱을 소유자로 붙여도 아무 오류 없이 잘 돌아간다. 그래서 위험하다 — 불변식이 조용히
@@ -226,8 +301,8 @@ pnpm --filter @ethos/core-api batch expire-credits reconcile-wallets
 
 모든 잡은 멱등하다. 주기와 실패 대응은 [runbook/batch-jobs.md](runbook/batch-jobs.md).
 
-배치는 **소유자 권한**이 필요하다(법정 보존 이관 후 원장 삭제). `CORE_DATABASE_URL`이
-설정돼 있으면 그대로 쓰면 된다.
+배치는 **소유자 권한**이 필요하다(법정 보존 이관 후 원장 삭제). 1단계에서 설정한
+`CORE_DATABASE_URL`이 그대로 쓰인다 — 앱 URL이 아니다.
 
 ## 8. 테스트
 
@@ -241,11 +316,26 @@ pnpm -r build                          # 타입 검사
 
 ## 문제 해결
 
-**`connect ECONNREFUSED 127.0.0.1:55432`** — PostgreSQL이 꺼져 있다.
-`pg_isready -h 127.0.0.1 -p 55432`로 확인하고 1단계의 기동 명령을 다시 실행한다.
+**`connect ECONNREFUSED`** — PostgreSQL이 꺼져 있다. 방법별로 확인한다.
 
-**`extension "vector" is not available`** — pgvector가 없다. `postgresql-16-pgvector`를
-설치하거나 `pgvector/pgvector:pg16` 이미지를 쓴다.
+```bash
+docker compose ps                                  # 방법 A
+brew services list | grep postgresql               # 방법 B
+pg_isready -h 127.0.0.1 -p 55432                   # 방법 C
+```
+
+**`extension "vector" is not available`** — pgvector가 PostgreSQL 메이저 버전과
+맞지 않는다. macOS(방법 B)에서 가장 흔한 문제다. `pg_config --version`으로 실제 연결
+중인 버전을 확인하고 `brew reinstall pgvector`로 맞추거나, 방법 A로 옮긴다.
+
+**macOS에서 `command not found: psql` 또는 `initdb`** — Homebrew의 PostgreSQL은
+keg-only라 PATH에 없다. `export PATH="$(brew --prefix)/opt/postgresql@17/bin:$PATH"`.
+
+**macOS에서 포트 5432가 이미 쓰이는 중** — Postgres.app이나 다른 인스턴스가 떠 있다.
+`lsof -i :5432`로 확인한다. 충돌을 피하려면 방법 A(55432/55433)를 쓴다.
+
+**macOS에서 `role "postgres" does not exist`** — Homebrew PostgreSQL의 슈퍼유저는
+현재 macOS 사용자다. 연결 URL의 사용자 이름을 `$(whoami)`로 바꾼다.
 
 **`permission denied for table credit_transactions`** — 정상이다. 앱 역할은 원장을 고칠
 수 없다. 이 오류가 배치에서 났다면 배치를 소유자 연결로 돌려야 한다.

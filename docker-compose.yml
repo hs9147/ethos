@@ -1,0 +1,47 @@
+# 로컬 개발용 데이터베이스.
+#
+# Core와 Community를 **별도 컨테이너**로 띄운다 (ADR-0003).
+# 한 인스턴스에 데이터베이스 두 개를 두면 실수로 교차 조회하는 코드가 통과해 버린다.
+# 분리해 두면 커뮤니티 자격증명으로 결정 데이터에 닿는 일이 애초에 불가능하다.
+#
+#   docker compose up -d
+#   docker compose down -v      # 데이터까지 삭제
+#
+# 운영은 AWS RDS다. 이 파일은 개발 편의용이며 배포에 쓰지 않는다.
+
+services:
+  core-db:
+    image: pgvector/pgvector:pg16
+    container_name: ethos-core-db
+    environment:
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: ethos_core
+    ports:
+      - '55432:5432'
+    volumes:
+      - core-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d ethos_core']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  community-db:
+    image: pgvector/pgvector:pg16
+    container_name: ethos-community-db
+    environment:
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: ethos_community
+    ports:
+      - '55433:5432'
+    volumes:
+      - community-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d ethos_community']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  core-data:
+  community-data:

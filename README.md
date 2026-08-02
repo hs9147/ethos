@@ -31,16 +31,23 @@ AI 서비스(Python FastAPI)는 M3에서 추가된다 (ADR-0001).
 전체 절차와 제품 흐름 따라가기는 **[실행 방법](docs/getting-started.md)** 참조. 요약:
 
 ```bash
+docker compose up -d                  # Core·Community DB (macOS·Linux 동일)
 pnpm install
-export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
-export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
+
+export CORE_DATABASE_URL="postgres://postgres:dev@127.0.0.1:55432/ethos_core"
+export COMMUNITY_DATABASE_URL="postgres://postgres:dev@127.0.0.1:55433/ethos_community"
 pnpm db:migrate                       # 소유자 권한
 
-export CORE_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_core"
-export COMMUNITY_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_community"
+psql "$CORE_DATABASE_URL" -c "ALTER ROLE ethos_app WITH PASSWORD 'dev'"
+psql "$COMMUNITY_DATABASE_URL" -c "ALTER ROLE ethos_app WITH PASSWORD 'dev'"
+export CORE_APP_DATABASE_URL="postgres://ethos_app:dev@127.0.0.1:55432/ethos_core"
+export COMMUNITY_APP_DATABASE_URL="postgres://ethos_app:dev@127.0.0.1:55433/ethos_community"
+
 pnpm --filter @ethos/core-api seed    # 오늘의 질문 + 계정 + 크레딧 (개발용)
 pnpm --filter @ethos/core-api dev
 ```
+
+Docker 없이 macOS(Homebrew)나 Linux(apt)에 직접 설치하는 방법은 [실행 방법](docs/getting-started.md) 1단계 참조.
 
 LLM API 키는 필요 없다 — 질문 생성기는 목업 어댑터로 동작한다.
 
