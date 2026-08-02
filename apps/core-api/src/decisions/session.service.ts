@@ -13,6 +13,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
 import { CreditService, SESSION_COST, type SessionMode } from '../credits/credit.service.js';
+import { QuestionService, type Issued, type QuestionGenerator } from '../questions/question.service.js';
+import { deserialize, halt, serialize, type FsmState } from '../questions/fsm.js';
+import { RuleSafetyClassifier, type SafetyClassifier } from '../safety/safety.classifier.js';
 import { EphemeralBuffer } from './ephemeral.buffer.js';
 
 /** FSM의 시작 단계. 안전 확인이 언제나 첫 관문이다 (ADR-0004). */
@@ -26,12 +29,23 @@ export interface StartedSession {
   wallet_balance: number;
 }
 
+export interface AnswerResult {
+  issued: Issued;
+  progress: { stage: string; asked: number };
+  /** 제한 모드 안내. 대화는 계속되지만 전문가 확인을 붙인다. */
+  notice?: string;
+}
+
 @Injectable()
 export class SessionService {
   constructor(
     @Inject(CoreDb) private readonly db: CoreDb,
     @Inject(CreditService) private readonly credits: CreditService,
     @Inject(EphemeralBuffer) private readonly ephemeral: EphemeralBuffer,
+    @Inject(QuestionService) private readonly questions: QuestionService,
+    private readonly safety: SafetyClassifier = new RuleSafetyClassifier(),
+    /** LLM 어댑터는 M3-02에서 주입된다. 없으면 폴백 질문으로 대화가 굴러간다. */
+    private readonly generator?: QuestionGenerator,
   ) {}
 
   /**
@@ -73,7 +87,7 @@ export class SessionService {
           userId,
           mode,
           cases[0].retention_mode,
-          INITIAL_STAGE,
+          serialize(this.questions.start(mode)),
         ],
       );
     } catch (err) {
@@ -91,6 +105,79 @@ export class SessionService {
       credits_consumed: cost,
       wallet_balance: balance,
     };
+  }
+
+  /**
+   * 답변 제출과 다음 질문. API 명세가 두 행위를 하나로 합친 엔드포인트의 본체다.
+   *
+   * 순서가 중요하다: 안전 분류가 언제나 먼저다. 위험 신호가 있으면 질문을 만들지
+   * 않고 대화를 끝낸다 — 성찰 질문이 위기 상황을 악화시키지 않게 하기 위해서다.
+   */
+  async answer(sessionId: string, userId: string, text: string): Promise<AnswerResult> {
+    const session = await this.load(sessionId, userId);
+    if (session.ended_at) throw new ApiError('INVALID_STATE', '이미 종료된 세션입니다.');
+
+    const verdict = await this.safety.classify(text);
+    if (verdict.level === 'halt_and_refer') {
+      await this.haltForSafety(sessionId, userId, verdict.kind ?? 'self_harm', 'halt_and_refer');
+      throw new ApiError('SAFETY_LIMITED', verdict.guidance ?? '대화를 중단했습니다.', {
+        refunded: true,
+      });
+    }
+    if (verdict.level === 'limit_mode') {
+      await this.db.query(
+        `INSERT INTO safety_events (session_id, risk_kind, risk_level, action_taken)
+         VALUES ($1, $2, 'limit_mode', 'professional referral notice')`,
+        [sessionId, verdict.kind],
+      );
+    }
+
+    await this.appendMessage(sessionId, 'user', text);
+    await this.markLatestQuestionAnswered(sessionId, session.retention_mode);
+
+    const asked = await this.askedQuestions(sessionId, session.retention_mode);
+    const state = deserialize(session.fsm_state, session.mode);
+    const { issued, state: nextState } = await this.questions.issue(
+      state,
+      { askedTexts: asked, recentAnswers: [text] },
+      this.generator,
+    );
+
+    if (issued.kind === 'question') {
+      await this.appendMessage(sessionId, 'ethos', issued.text);
+      await this.recordQuestionEvent(sessionId, session.retention_mode, issued);
+    }
+
+    await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
+      sessionId,
+      serialize(nextState),
+    ]);
+
+    return {
+      issued,
+      progress: { stage: nextState.stage, asked: nextState.totalAsked },
+      notice: verdict.level === 'limit_mode' ? verdict.guidance : undefined,
+    };
+  }
+
+  /**
+   * 세션의 첫 질문. 시작 직후 사용자의 답변 없이 한 번 호출한다.
+   */
+  async openingQuestion(sessionId: string, userId: string): Promise<AnswerResult> {
+    const session = await this.load(sessionId, userId);
+    const state = deserialize(session.fsm_state, session.mode);
+    const { issued, state: nextState } = await this.questions.issue(state, {}, this.generator);
+
+    if (issued.kind === 'question') {
+      await this.appendMessage(sessionId, 'ethos', issued.text);
+      await this.recordQuestionEvent(sessionId, session.retention_mode, issued);
+    }
+    await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
+      sessionId,
+      serialize(nextState),
+    ]);
+
+    return { issued, progress: { stage: nextState.stage, asked: nextState.totalAsked } };
   }
 
   /**
@@ -123,6 +210,19 @@ export class SessionService {
       `UPDATE conversation_sessions SET ended_at = now(), end_reason = 'safety_halt' WHERE id = $1`,
       [sessionId],
     );
+    // FSM도 중단 상태로 고정해 재접속으로 대화가 이어지지 않게 한다.
+    const { rows } = await this.db.query<{ fsm_state: string; mode: SessionMode }>(
+      'SELECT fsm_state, mode FROM conversation_sessions WHERE id = $1',
+      [sessionId],
+    );
+    if (rows.length > 0) {
+      const halted = halt(deserialize(rows[0].fsm_state, rows[0].mode));
+      await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
+        sessionId,
+        serialize(halted),
+      ]);
+    }
+
     await this.ephemeral.purge(sessionId);
     const balance = await this.credits.refundSession(userId, sessionId, 'safety halt refund');
     return { refunded_balance: balance };
@@ -188,5 +288,107 @@ export class SessionService {
       [sessionId],
     );
     return messages.map((m) => ({ sender: m.sender, content: m.content_enc.toString('utf8') }));
+  }
+
+  /**
+   * 설명 패널의 원천. 어떤 질문을 왜 했고 무엇을 참조했는지 돌려준다.
+   * 비기억 세션에는 기록이 없으므로 빈 배열이다 — 그것이 약속한 동작이다.
+   */
+  async explanation(sessionId: string, userId: string) {
+    const session = await this.load(sessionId, userId);
+    if (session.retention_mode === 'ephemeral') {
+      return { questions: [], note: '비기억 세션은 기록을 남기지 않습니다.' };
+    }
+    const { rows } = await this.db.query<{
+      stage: string;
+      question_type: string;
+      reason: Buffer;
+      policy_rule: string;
+      model_id: string;
+      memory_used: string[];
+    }>(
+      `SELECT stage, question_type, reason_enc AS reason, policy_rule, model_id, memory_used
+         FROM question_events WHERE session_id = $1 ORDER BY created_at`,
+      [sessionId],
+    );
+    return {
+      questions: rows.map((r) => ({
+        stage: r.stage,
+        question_type: r.question_type,
+        why: r.reason.toString('utf8'),
+        policy_rule: r.policy_rule,
+        model_id: r.model_id,
+        memory_used: r.memory_used,
+      })),
+    };
+  }
+
+  private async load(sessionId: string, userId: string) {
+    const { rows } = await this.db.query<{
+      id: string;
+      mode: SessionMode;
+      retention_mode: 'standard' | 'ephemeral';
+      fsm_state: string;
+      ended_at: Date | null;
+    }>(
+      `SELECT id, mode, retention_mode, fsm_state, ended_at
+         FROM conversation_sessions WHERE id = $1 AND user_id = $2`,
+      [sessionId, userId],
+    );
+    if (rows.length === 0) throw new ApiError('NOT_FOUND', '세션을 찾을 수 없습니다.');
+    return rows[0];
+  }
+
+  /** 이미 던진 질문들. 중복 질문 검증에 쓰인다. */
+  private async askedQuestions(sessionId: string, retentionMode: string): Promise<string[]> {
+    if (retentionMode === 'ephemeral') {
+      const buffered = await this.ephemeral.read(sessionId);
+      return buffered.filter((m) => m.sender === 'ethos').map((m) => m.content);
+    }
+    const { rows } = await this.db.query<{ content_enc: Buffer }>(
+      `SELECT content_enc FROM messages WHERE session_id = $1 AND sender = 'ethos' ORDER BY seq`,
+      [sessionId],
+    );
+    return rows.map((r) => r.content_enc.toString('utf8'));
+  }
+
+  /**
+   * 질문 이벤트 기록. 설명 패널과 질문 품질 KPI의 원천이다.
+   * 비기억 세션은 기록하지 않는다 (API 명세: 비기억 모드면 Redis만).
+   */
+  private async recordQuestionEvent(
+    sessionId: string,
+    retentionMode: string,
+    issued: Extract<Issued, { kind: 'question' }>,
+  ): Promise<void> {
+    if (retentionMode === 'ephemeral') return;
+    await this.db.query(
+      `INSERT INTO question_events
+         (session_id, stage, question_type, reason_enc, policy_rule, model_id, memory_used)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        sessionId,
+        issued.stage,
+        issued.questionType,
+        Buffer.from(issued.reason, 'utf8'),
+        issued.policyRule,
+        issued.modelId,
+        [],
+      ],
+    );
+  }
+
+  private async markLatestQuestionAnswered(
+    sessionId: string,
+    retentionMode: string,
+  ): Promise<void> {
+    if (retentionMode === 'ephemeral') return;
+    await this.db.query(
+      `UPDATE question_events SET answered = true
+        WHERE id = (SELECT id FROM question_events
+                     WHERE session_id = $1 AND answered IS NULL
+                     ORDER BY created_at DESC LIMIT 1)`,
+      [sessionId],
+    );
   }
 }
