@@ -19,7 +19,22 @@ macOS와 Linux를 모두 다룬다.
 | PostgreSQL | 16 이상 + pgvector | 승인형 기억 검색에 pgvector가 필요하다 |
 | Python 3 | — | 아래 예시에서 JSON을 읽는 데만 쓴다. macOS에는 기본 포함 |
 
-LLM API 키는 **필요 없다.** 질문 생성기는 목업 어댑터로 동작한다(ADR-0008).
+LLM 자격증명은 **필요 없다.** 질문 생성기는 목업 어댑터로 동작한다(ADR-0008).
+
+실제 모델로 돌려 보려면 Vertex AI 접근 권한과 ADC가 필요하다.
+
+```bash
+export ETHOS_LLM=vertex
+export VERTEX_PROJECT_ID="<프로젝트>"
+export VERTEX_MODEL_LARGE="<질문 생성 모델>"
+export VERTEX_MODEL_SMALL="<분류·요약 모델>"
+gcloud auth application-default login      # 또는 GOOGLE_APPLICATION_CREDENTIALS
+
+pnpm --filter @ethos/core-api llm:check    # 설정·자격증명·호출을 나눠 확인한다
+```
+
+자격증명이 없으면 `llm:check`가 자격증명 단계에서 멈춘다. 키 없이 제품 흐름만
+따라가 볼 것이라면 `ETHOS_LLM`을 그대로 두면 된다.
 
 ### macOS 도구 설치
 

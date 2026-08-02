@@ -14,12 +14,35 @@
 | `COMMUNITY_APP_DATABASE_URL` | 애플리케이션 연결(`ethos_app`) | 위와 동일 |
 | `PORT` | Core API 포트 | 기본 3000 |
 | `NODE_ENV` | 실행 모드 | `production`에서는 목업 신원 공급자·목업 LLM 생성이 거부된다 |
-| `ETHOS_LLM` | 질문 생성기 모드 | `mock`(기본) 또는 `off`. `mock`은 production에서 거부된다 (ADR-0008) |
+| `ETHOS_LLM` | 질문 생성기 모드 | `vertex` / `mock`(기본) / `off`. `mock`은 production에서 거부된다 (ADR-0008) |
+| `VERTEX_PROJECT_ID` | Vertex 프로젝트 | `ETHOS_LLM=vertex`에 필수. 기본값 없음 |
+| `VERTEX_REGION` | Vertex 리전 | 기본 `us-east5` |
+| `VERTEX_MODEL_LARGE` | 질문 생성 모델 | 필수. 라우터의 large 티어 |
+| `VERTEX_MODEL_SMALL` | 분류·요약 모델 | 필수. 라우터의 small 티어 |
+| `GOOGLE_APPLICATION_CREDENTIALS` | 서비스 계정 키 경로 | ADC가 파일에서 오는 경우에만. 워크로드 아이덴티티를 쓰면 불필요 |
 | `EMAIL_HASH_SECRET` | 이메일 조회용 해시의 서버 비밀 | 바꾸면 기존 해시로 조회할 수 없다 |
 | `KMS_KEY_ID` | 테넌트 데이터 키 식별자 | 미설정 시 로컬 개발용 값 |
 | `LEGAL_HOLD_SECRET` | 보존 기록의 대체 키 비밀 | **로테이션 금지** — 바꾸면 과거 보존 기록과의 연결이 끊긴다 |
 
-미구현 항목(붙는 시점): OIDC 자격증명(ADR-0007), `PG_*` 결제 키(M5-02), LLM 제공자 자격증명(ADR-0008), `REDIS_URL`(인메모리 버퍼 대체).
+미구현 항목(붙는 시점): OIDC 자격증명(ADR-0007), `PG_*` 결제 키(M5-02), `REDIS_URL`(인메모리 버퍼 대체).
+
+### Vertex 자격증명 (ADC)
+
+애플리케이션은 자격증명이 **어디서 오는지 모른다** (ADR-0010). ADC가 아래 순서로 찾는다.
+
+| 경로 | 쓰는 곳 |
+|---|---|
+| `GOOGLE_APPLICATION_CREDENTIALS`가 가리키는 서비스 계정 키 | CI, 컨테이너 |
+| `~/.config/gcloud/application_default_credentials.json` | 개발자 PC (`gcloud auth application-default login`) |
+| 워크로드 아이덴티티·메타데이터 서버 | GCP 위에서 도는 운영 환경 |
+
+**운영에서는 키 파일을 쓰지 않는다.** 워크로드 아이덴티티는 만료되지 않는 비밀을 디스크에 두지 않으므로 유출 표면이 없다. 필요한 역할은 `roles/aiplatform.user`다.
+
+설정이 맞는지는 배포 전에 확인한다. 설정·자격증명·호출 세 단계를 나눠 보여 준다.
+
+```bash
+pnpm --filter @ethos/core-api llm:check
+```
 
 ## 환경
 

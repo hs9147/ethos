@@ -1,0 +1,58 @@
+/**
+ * Vertex 연결 점검.
+ *
+ *   pnpm --filter @ethos/core-api llm:check
+ *
+ * 배포 전에 "자격증명이 실제로 잡히는가"를 확인하는 용도다. 단위 테스트는 fetch를
+ * 대체하므로 ADC와 실제 호출만은 여기서만 확인된다. 실패 지점을 셋으로 나눠 보여 준다 —
+ * 설정, 자격증명, 호출. 셋의 대응 방법이 서로 다르기 때문이다.
+ */
+import { GoogleAuth } from 'google-auth-library';
+import { VertexLlmClient } from './vertex.client.js';
+
+async function main(): Promise<void> {
+  const projectId = process.env.VERTEX_PROJECT_ID;
+  const region = process.env.VERTEX_REGION ?? 'us-east5';
+  const modelId = process.env.VERTEX_MODEL_LARGE;
+
+  if (!projectId || !modelId) {
+    fail('설정', 'VERTEX_PROJECT_ID와 VERTEX_MODEL_LARGE가 필요하다.');
+  }
+
+  const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] });
+  try {
+    await (await auth.getClient()).getAccessToken();
+    console.log('✓ 자격증명 (ADC)');
+  } catch (err) {
+    fail(
+      '자격증명',
+      `${(err as Error).message}\n` +
+        '  GOOGLE_APPLICATION_CREDENTIALS에 서비스 계정 키 경로를 주거나,\n' +
+        '  gcloud auth application-default login으로 만든 파일을 놓아야 한다.',
+    );
+  }
+
+  try {
+    const client = new VertexLlmClient({ projectId: projectId!, region, modelId: modelId! });
+    const response = await client.complete({
+      system: '너는 연결 점검에 답한다. 한 단어로만 답한다.',
+      user: '준비되었으면 "ok"라고만 답하라.',
+      maxTokens: 16,
+      temperature: 0,
+      expectsJson: false,
+    });
+    console.log(
+      `✓ 호출 (${modelId}, ${response.latencyMs}ms, ` +
+        `in ${response.inputTokens} / out ${response.outputTokens}): ${response.text.trim()}`,
+    );
+  } catch (err) {
+    fail('호출', (err as Error).message);
+  }
+}
+
+function fail(stage: string, message: string): never {
+  console.error(`✗ ${stage}: ${message}`);
+  process.exit(1);
+}
+
+void main();

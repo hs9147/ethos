@@ -10,6 +10,7 @@
 - [ ] API가 바뀌었다면 `docs/ethos-api-spec.md` 갱신됨
 - [ ] 구조·보안·비용에 영향 있는 결정이면 ADR 기록됨
 - [ ] 사용자 동작이 바뀌면 `docs/manual/` 갱신됨
+- [ ] `ETHOS_LLM=vertex`라면 `pnpm --filter @ethos/core-api llm:check`가 통과함
 - [ ] 롤백 방법을 확인함 (아래 "되돌릴 수 있는가")
 
 ## 환경별 절차

@@ -8,6 +8,7 @@ import {
   MockLlmClient,
   type LlmRequest,
 } from '../src/llm/llm.client.js';
+import { VertexLlmClient } from '../src/llm/vertex.client.js';
 import { ModelRouter, ROUTES } from '../src/llm/model-router.js';
 import { LlmQuestionGenerator } from '../src/llm/llm-question.generator.js';
 import { buildQuestionPrompt, parseQuestionResponse, SYSTEM_PROMPT } from '../src/llm/prompt.js';
@@ -242,5 +243,123 @@ describe('생성기와 질문 서비스 연동', () => {
     // 목업은 유형마다 문장이 하나뿐이라 일부 단계에서 중복이 걸려 폴백이 난다.
     // 폴백이 나더라도 대화가 멈추지 않는다는 것이 확인할 성질이다.
     expect(fallbacks).toBeLessThan(asked.length);
+  });
+});
+
+/**
+ * Vertex 어댑터.
+ *
+ * 실제 호출은 자격증명 없이 확인할 수 없다. 확인할 수 있는 것 — 요청이 규칙과
+ * 사용자 자료를 분리해 나가는지, 토큰이 헤더로 붙는지, 실패가 폴백으로 이어질
+ * 형태로 던져지는지 — 을 fetch와 토큰 공급자를 대체해 검증한다.
+ */
+describe('Vertex 어댑터', () => {
+  const request: LlmRequest = {
+    system: '너는 질문만 한다',
+    user: '{"stage":"framing","question_type":"definition"}',
+    maxTokens: 300,
+    temperature: 0.7,
+    expectsJson: true,
+  };
+
+  function clientWith(handler: (url: string, init: RequestInit) => Response) {
+    const seen: Array<{ url: string; init: RequestInit }> = [];
+    const client = new VertexLlmClient({
+      projectId: 'ethos-dev',
+      region: 'us-east5',
+      modelId: 'claude-test',
+      tokenProvider: async () => 'test-token',
+      fetchImpl: (async (url: string, init: RequestInit) => {
+        seen.push({ url, init });
+        return handler(url, init);
+      }) as unknown as typeof fetch,
+    });
+    return { client, seen };
+  }
+
+  function ok(body: unknown): Response {
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  }
+
+  it('프로젝트·리전·모델이 담긴 rawPredict 주소로 보낸다', async () => {
+    const { client, seen } = clientWith(() =>
+      ok({ content: [{ type: 'text', text: '질문입니다' }] }),
+    );
+
+    await client.complete(request);
+
+    expect(seen[0].url).toBe(
+      'https://us-east5-aiplatform.googleapis.com/v1/projects/ethos-dev' +
+        '/locations/us-east5/publishers/anthropic/models/claude-test:rawPredict',
+    );
+  });
+
+  it('ADC 토큰을 Bearer로 붙이고 규칙과 사용자 자료를 분리해 보낸다', async () => {
+    const { client, seen } = clientWith(() =>
+      ok({ content: [{ type: 'text', text: '질문입니다' }] }),
+    );
+
+    await client.complete(request);
+
+    const headers = seen[0].init.headers as Record<string, string>;
+    expect(headers.authorization).toBe('Bearer test-token');
+
+    const body = JSON.parse(seen[0].init.body as string);
+    expect(body.system).toBe(request.system);
+    expect(body.messages).toEqual([{ role: 'user', content: request.user }]);
+    // 사용자 자료가 시스템 규칙 쪽에 섞이면 인젝션 방어가 무너진다.
+    expect(body.system).not.toContain(request.user);
+    expect(body.max_tokens).toBe(300);
+    expect(body.temperature).toBe(0.7);
+  });
+
+  it('텍스트 블록을 이어 붙이고 사용량을 그대로 옮긴다', async () => {
+    const { client } = clientWith(() =>
+      ok({
+        content: [
+          { type: 'text', text: '앞부분 ' },
+          { type: 'thinking', thinking: '무시되어야 한다' },
+          { type: 'text', text: '뒷부분' },
+        ],
+        usage: { input_tokens: 120, output_tokens: 40 },
+      }),
+    );
+
+    const response = await client.complete(request);
+
+    expect(response.text).toBe('앞부분 뒷부분');
+    expect(response.inputTokens).toBe(120);
+    expect(response.outputTokens).toBe(40);
+    expect(response.modelId).toBe('claude-test');
+  });
+
+  it('오류 응답은 상태 코드와 본문을 담아 던진다', async () => {
+    const { client } = clientWith(
+      () => new Response('{"error":{"message":"quota exceeded"}}', { status: 429 }),
+    );
+
+    await expect(client.complete(request)).rejects.toThrow(/vertex 429.*quota exceeded/);
+  });
+
+  it('텍스트가 비면 성공으로 다루지 않는다', async () => {
+    const { client } = clientWith(() => ok({ content: [] }));
+
+    await expect(client.complete(request)).rejects.toThrow(/no text content/);
+  });
+
+  it('어댑터가 실패하면 검수된 폴백 질문이 나간다', async () => {
+    const { client } = clientWith(() => new Response('boom', { status: 500 }));
+    const service = new QuestionService();
+    const generator = new LlmQuestionGenerator(new ModelRouter({ small: client, large: client }));
+
+    const state = service.start('quick');
+    const { issued } = await service.issue(state, { askedTexts: [] }, generator);
+
+    expect(issued.kind).toBe('question');
+    if (issued.kind !== 'question') return;
+    expect(issued.usedFallback).toBe(true);
   });
 });
