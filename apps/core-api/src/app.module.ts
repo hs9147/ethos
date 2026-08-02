@@ -27,6 +27,9 @@ import { ReminderService } from './decisions/reminder.service.js';
 import { ExportService } from './privacy/export.service.js';
 import { DeletionService } from './privacy/deletion.service.js';
 import { PrivacyController } from './privacy/privacy.controller.js';
+import { AdminService } from './admin/admin.service.js';
+import { AdminController } from './admin/admin.controller.js';
+import { OperatorGuard } from './admin/operator.guard.js';
 
 @Global()
 @Module({
@@ -45,6 +48,7 @@ export class DbModule {}
     MemoryController,
     CommunityController,
     PrivacyController,
+    AdminController,
   ],
   providers: [
     AuthService,
@@ -78,6 +82,8 @@ export class DbModule {}
     ReminderService,
     ExportService,
     DeletionService,
+    AdminService,
+    OperatorGuard,
     // 인증이 기본이고 @Public()이 예외다. 가드를 전역으로 두어
     // 새 엔드포인트가 실수로 열린 채 추가되지 않게 한다.
     { provide: APP_GUARD, useClass: AuthGuard },

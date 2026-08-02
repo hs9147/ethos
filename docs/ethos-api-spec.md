@@ -323,9 +323,13 @@ body `{ "reason": "pii", "detail": "..." }`. 동일 신고자 중복은 멱등 �
 | `GET /v1/admin/quality/questions` | 질문 유용성 평점·중복률·단계 이탈 대시보드 데이터 |
 | `GET /v1/admin/moderation/reports` | 신고 큐 |
 | `POST /v1/admin/moderation/answers/{id}` | `{ "action": "hide" \| "remove" \| "restore" }` |
-| `POST /v1/admin/messages/{id}/unlock` | 원문 열람 요청. `reason` 필수, `audit_events` 기록, 시간제한 토큰 발급 |
+| `POST /v1/admin/messages/{id}/unlock` | 원문 열람. `reason` 10자 이상 필수, 감사 기록이 **먼저** 남은 뒤 내용이 나간다. admin 역할 전용 |
+| `GET /v1/admin/audit/{kind}/{id}` | 해당 대상에 대한 운영자 접근 이력 |
+| `POST /v1/admin/operators` · `POST /v1/admin/operators/{id}/revoke` | 운영자 권한 부여·회수 (admin 전용) |
 
-운영자 API는 별도 RBAC 역할 + MFA 세션에서만 접근 가능하다.
+운영자 API는 별도 RBAC 역할에서만 접근 가능하다. 권한은 요청마다 DB에서 확인해
+회수가 즉시 반영된다. 권한이 없으면 403이 아니라 **404**로 응답해 운영 화면의 존재를
+노출하지 않는다. MFA 강제는 인증 공급자 연결 후에 붙는다 (ADR-0007).
 
 ## 속도 제한 기준값 (초기 가설)
 

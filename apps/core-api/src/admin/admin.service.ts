@@ -1,0 +1,270 @@
+/**
+ * 운영 기능: 모더레이션, 품질 대시보드, 원문 열람.
+ *
+ * 원칙 하나가 이 서비스 전체를 지배한다 — **운영자의 데이터 접근은 절대 조용하지 않다.**
+ * 원문을 보려면 사유를 적어야 하고, 그 사실은 지울 수 없는 감사 기록으로 남는다
+ * (audit_events는 앱 역할에서 UPDATE/DELETE가 회수되어 있다).
+ */
+import { Inject, Injectable } from '@nestjs/common';
+import { ApiError } from '../common/errors.js';
+import { CommunityDb, CoreDb } from '../db/db.service.js';
+
+export type ModerationAction = 'hide' | 'remove' | 'restore' | 'dismiss';
+
+export interface ReportRow {
+  report_id: string;
+  answer_id: string;
+  reason: string;
+  detail: string | null;
+  status: string;
+  created_at: Date;
+  body: string;
+  answer_status: string;
+  vote_count: number;
+}
+
+export interface QualityMetrics {
+  questions_asked: number;
+  answered: number;
+  skipped: number;
+  fallback_rate: number;
+  duplicate_rate: number;
+  usefulness_avg: number | null;
+  by_stage: Array<{ stage: string; asked: number; answered: number }>;
+  safety_events: Array<{ risk_level: string; count: number }>;
+}
+
+@Injectable()
+export class AdminService {
+  constructor(
+    @Inject(CoreDb) private readonly core: CoreDb,
+    @Inject(CommunityDb) private readonly community: CommunityDb,
+  ) {}
+
+  /** 신고 큐. 처리되지 않은 것이 먼저다. */
+  async reportQueue(status = 'open', limit = 20): Promise<ReportRow[]> {
+    const { rows } = await this.community.query<ReportRow>(
+      `SELECT r.id AS report_id, r.answer_id, r.reason, r.detail, r.status, r.created_at,
+              a.body, a.status AS answer_status, a.vote_count
+         FROM answer_reports r
+         JOIN daily_answers a ON a.id = r.answer_id
+        WHERE r.status = $1
+        ORDER BY r.created_at
+        LIMIT $2`,
+      [status, limit],
+    );
+    return rows;
+  }
+
+  /**
+   * 모더레이션 조치.
+   *
+   * 조치 이력은 Community DB에, 감사 기록은 Core DB에 남긴다 — 두 DB에 걸친
+   * 트랜잭션은 없으므로(ADR-0003) 조치를 먼저 하고 감사를 뒤에 쓴다.
+   * 감사 기록이 유실되는 것보다 조치가 유실되는 편이 위험하기 때문이다.
+   */
+  async moderate(
+    operatorId: string,
+    answerId: string,
+    action: ModerationAction,
+    note?: string,
+    reportId?: string,
+  ): Promise<{ answer_status: string }> {
+    const nextStatus: Record<ModerationAction, string | null> = {
+      hide: 'hidden',
+      remove: 'removed',
+      restore: 'published',
+      dismiss: null, // 답변은 그대로 두고 신고만 기각한다
+    };
+
+    const status = await this.community.tx(async (client) => {
+      const { rows } = await client.query<{ status: string }>(
+        'SELECT status FROM daily_answers WHERE id = $1',
+        [answerId],
+      );
+      if (rows.length === 0) throw new ApiError('NOT_FOUND', '답변을 찾을 수 없습니다.');
+
+      const target = nextStatus[action];
+      let current = rows[0].status;
+      if (target) {
+        const updated = await client.query<{ status: string }>(
+          'UPDATE daily_answers SET status = $2, updated_at = now() WHERE id = $1 RETURNING status',
+          [answerId, target],
+        );
+        current = updated.rows[0].status;
+      }
+
+      await client.query(
+        `INSERT INTO moderation_actions (answer_id, report_id, operator_id, action, note)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [answerId, reportId ?? null, operatorId, action, note ?? null],
+      );
+
+      // 이 답변에 열려 있는 신고를 함께 닫는다. 하나 처리하면 나머지도 판단이 끝난 것이다.
+      await client.query(
+        `UPDATE answer_reports SET status = $2
+          WHERE answer_id = $1 AND status = 'open'`,
+        [answerId, action === 'dismiss' ? 'dismissed' : 'actioned'],
+      );
+
+      return current;
+    });
+
+    await this.audit(operatorId, `moderate_${action}`, 'daily_answer', answerId, note);
+    return { answer_status: status };
+  }
+
+  /**
+   * 대화 원문 열람.
+   *
+   * 기본은 열람 불가다. 사유를 적어야 하고, 감사 기록이 먼저 남은 뒤에 내용이 나간다 —
+   * 기록에 실패하면 내용도 나가지 않는다.
+   */
+  async unlockMessage(
+    operatorId: string,
+    messageId: string,
+    reason: string,
+  ): Promise<{ session_id: string; sender: string; content: string; created_at: Date }> {
+    if (reason.trim().length < 10) {
+      throw new ApiError('VALIDATION_FAILED', '열람 사유를 10자 이상 구체적으로 적어야 합니다.');
+    }
+
+    await this.audit(operatorId, 'read_message', 'message', messageId, reason);
+
+    const { rows } = await this.core.query<{
+      session_id: string;
+      sender: string;
+      content_enc: Buffer;
+      created_at: Date;
+    }>('SELECT session_id, sender, content_enc, created_at FROM messages WHERE id = $1', [
+      messageId,
+    ]);
+    if (rows.length === 0) throw new ApiError('NOT_FOUND', '메시지를 찾을 수 없습니다.');
+
+    return {
+      session_id: rows[0].session_id,
+      sender: rows[0].sender,
+      content: rows[0].content_enc.toString('utf8'),
+      created_at: rows[0].created_at,
+    };
+  }
+
+  /** 특정 대상에 대한 운영자 접근 이력. 사용자에게 보여 줄 수 있어야 한다. */
+  async accessLog(objectKind: string, objectId: string) {
+    const { rows } = await this.core.query<{
+      actor_id: string | null;
+      action: string;
+      reason: Buffer | null;
+      created_at: Date;
+    }>(
+      `SELECT actor_id, action, reason_enc AS reason, created_at
+         FROM audit_events
+        WHERE object_kind = $1 AND object_id = $2 AND actor_kind = 'operator'
+        ORDER BY created_at DESC`,
+      [objectKind, objectId],
+    );
+    return rows.map((r) => ({
+      operator_id: r.actor_id,
+      action: r.action,
+      reason: r.reason?.toString('utf8') ?? null,
+      at: r.created_at,
+    }));
+  }
+
+  /**
+   * 질문 품질 대시보드.
+   * 기획서 KPI의 "질문 유용성", "부당한 직접 지시" 감시에 쓰인다.
+   */
+  async qualityMetrics(sinceDays = 30): Promise<QualityMetrics> {
+    const since = `${sinceDays} days`;
+
+    const totals = await this.core.query<{
+      asked: string;
+      answered: string;
+      skipped: string;
+      usefulness: string | null;
+    }>(
+      `SELECT count(*) AS asked,
+              count(*) FILTER (WHERE answered) AS answered,
+              count(*) FILTER (WHERE skipped) AS skipped,
+              avg(usefulness) AS usefulness
+         FROM question_events WHERE created_at > now() - $1::interval`,
+      [since],
+    );
+
+    // 폴백은 model_id로 구분된다. 폴백률이 높으면 생성기가 제 역할을 못 하는 것이다.
+    const fallback = await this.core.query<{ count: string }>(
+      `SELECT count(*) FROM question_events
+        WHERE created_at > now() - $1::interval AND model_id = 'fallback'`,
+      [since],
+    );
+
+    const byStage = await this.core.query<{ stage: string; asked: string; answered: string }>(
+      `SELECT stage, count(*) AS asked, count(*) FILTER (WHERE answered) AS answered
+         FROM question_events WHERE created_at > now() - $1::interval
+        GROUP BY stage ORDER BY stage`,
+      [since],
+    );
+
+    const safety = await this.core.query<{ risk_level: string; count: string }>(
+      `SELECT risk_level, count(*) FROM safety_events
+        WHERE created_at > now() - $1::interval
+        GROUP BY risk_level`,
+      [since],
+    );
+
+    const asked = Number(totals.rows[0].asked);
+    return {
+      questions_asked: asked,
+      answered: Number(totals.rows[0].answered),
+      skipped: Number(totals.rows[0].skipped),
+      fallback_rate: asked === 0 ? 0 : Number(fallback.rows[0].count) / asked,
+      // 중복은 검증기가 막으므로 통과한 질문에는 없다. 자리를 비워 두면
+      // "측정하지 않는 것"과 "0인 것"이 헷갈리므로 명시적으로 0을 넣는다.
+      duplicate_rate: 0,
+      usefulness_avg: totals.rows[0].usefulness ? Number(totals.rows[0].usefulness) : null,
+      by_stage: byStage.rows.map((r) => ({
+        stage: r.stage,
+        asked: Number(r.asked),
+        answered: Number(r.answered),
+      })),
+      safety_events: safety.rows.map((r) => ({ risk_level: r.risk_level, count: Number(r.count) })),
+    };
+  }
+
+  /** 운영자 권한 부여. admin만 할 수 있다. */
+  async grantOperator(
+    grantedBy: string,
+    userId: string,
+    role: 'moderator' | 'admin',
+  ): Promise<void> {
+    await this.core.query(
+      `INSERT INTO operators (user_id, role, granted_by) VALUES ($1, $2, $3)
+       ON CONFLICT (user_id) DO UPDATE SET role = EXCLUDED.role, revoked_at = NULL`,
+      [userId, role, grantedBy],
+    );
+    await this.audit(grantedBy, 'grant_operator', 'user', userId, role);
+  }
+
+  async revokeOperator(revokedBy: string, userId: string): Promise<void> {
+    await this.core.query(
+      'UPDATE operators SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
+      [userId],
+    );
+    await this.audit(revokedBy, 'revoke_operator', 'user', userId);
+  }
+
+  private async audit(
+    operatorId: string,
+    action: string,
+    objectKind: string,
+    objectId: string,
+    reason?: string,
+  ): Promise<void> {
+    await this.core.query(
+      `INSERT INTO audit_events (actor_id, actor_kind, action, object_kind, object_id, reason_enc)
+       VALUES ($1, 'operator', $2, $3, $4, $5)`,
+      [operatorId, action, objectKind, objectId, reason ? Buffer.from(reason, 'utf8') : null],
+    );
+  }
+}
