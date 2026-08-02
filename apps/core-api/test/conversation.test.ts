@@ -102,7 +102,7 @@ describe('대화 루프', () => {
 
   it('종료된 세션에는 답변할 수 없다', async () => {
     const { userId, sessionId } = await startSession();
-    await sessions.end(sessionId);
+    await sessions.end(sessionId, userId);
 
     await expect(sessions.answer(sessionId, userId, '답변')).rejects.toMatchObject({
       code: 'INVALID_STATE',
@@ -224,7 +224,7 @@ describe('설명 패널', () => {
 
     expect(result.issued.kind).toBe('question');
     // 첫 질문 · 사용자 답변 · 다음 질문
-    expect(await sessions.transcript(sessionId)).toHaveLength(3);
+    expect(await sessions.transcript(sessionId, userId)).toHaveLength(3);
   });
 });
 

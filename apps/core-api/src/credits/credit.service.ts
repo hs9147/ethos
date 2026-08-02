@@ -86,7 +86,10 @@ export class CreditService {
     amount: number,
     opts: { reason: string; sessionId?: string; idempotencyKey: string },
   ): Promise<{ balance: number; replayed: boolean }> {
-    if (amount <= 0) throw new ApiError('VALIDATION_FAILED', '차감액은 양수여야 합니다.');
+    // undefined·NaN이 여기까지 오면 DB 제약에서야 걸린다. 그 전에 끊는다.
+    if (!Number.isInteger(amount) || amount <= 0) {
+      throw new ApiError('VALIDATION_FAILED', '차감액은 양의 정수여야 합니다.');
+    }
 
     return this.db.tx(async (client) => {
       // 재요청 판정. 다중 lot 차감은 행이 여러 개이므로 키에 접미사를 붙인다.

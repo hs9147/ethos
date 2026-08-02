@@ -71,6 +71,7 @@ export class SessionService {
 
     const sessionId = randomUUID();
     const cost = SESSION_COST[mode];
+    if (cost === undefined) throw new ApiError('VALIDATION_FAILED', '알 수 없는 대화 모드입니다.');
     const { balance } = await this.credits.consume(userId, cost, {
       reason: `session start (${mode})`,
       sessionId,
@@ -134,7 +135,7 @@ export class SessionService {
       );
     }
 
-    await this.appendMessage(sessionId, 'user', text);
+    await this.writeMessage(sessionId, session.retention_mode, 'user', text);
     await this.markLatestQuestionAnswered(sessionId, session.retention_mode);
 
     const asked = await this.askedQuestions(sessionId, session.retention_mode);
@@ -152,7 +153,7 @@ export class SessionService {
     );
 
     if (issued.kind === 'question') {
-      await this.appendMessage(sessionId, 'ethos', issued.text);
+      await this.writeMessage(sessionId, session.retention_mode, 'ethos', issued.text);
       await this.recordQuestionEvent(
         sessionId,
         session.retention_mode,
@@ -183,7 +184,7 @@ export class SessionService {
     const { issued, state: nextState } = await this.questions.issue(state, {}, this.generator);
 
     if (issued.kind === 'question') {
-      await this.appendMessage(sessionId, 'ethos', issued.text);
+      await this.writeMessage(sessionId, session.retention_mode, 'ethos', issued.text);
       await this.recordQuestionEvent(sessionId, session.retention_mode, issued);
     }
     await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
@@ -197,6 +198,9 @@ export class SessionService {
   /**
    * 안전 게이트 발동. 성찰 대화를 중단하고 차감분을 환원한다.
    * API 명세상 422 SAFETY_LIMITED로 이어지는 서버 측 처리다.
+   *
+   * 소유권을 먼저 확인한다. 이 확인이 없으면 남의 세션을 중단시켜 그 차감분을
+   * 자기 지갑으로 환원받을 수 있다 — 환원은 호출자가 준 userId 앞으로 기록되기 때문이다.
    */
   async haltForSafety(
     sessionId: string,
@@ -204,6 +208,8 @@ export class SessionService {
     riskKind: string,
     riskLevel: 'limit_mode' | 'halt_and_refer',
   ): Promise<{ refunded_balance: number }> {
+    await this.load(sessionId, userId);
+
     await this.db.query(
       `INSERT INTO safety_events (session_id, risk_kind, risk_level, action_taken)
        VALUES ($1, $2, $3, $4)`,
@@ -243,12 +249,12 @@ export class SessionService {
   }
 
   /** 세션 종료. 비기억 세션이면 이 시점에 버퍼를 비운다. */
-  async end(sessionId: string): Promise<{ ephemeral_purged: boolean }> {
+  async end(sessionId: string, userId: string): Promise<{ ephemeral_purged: boolean }> {
     const { rows } = await this.db.query<{ retention_mode: string }>(
       `UPDATE conversation_sessions
           SET ended_at = now(), end_reason = coalesce(end_reason, 'completed')
-        WHERE id = $1 RETURNING retention_mode`,
-      [sessionId],
+        WHERE id = $1 AND user_id = $2 RETURNING retention_mode`,
+      [sessionId, userId],
     );
     if (rows.length === 0) throw new ApiError('NOT_FOUND', '세션을 찾을 수 없습니다.');
 
@@ -265,16 +271,22 @@ export class SessionService {
    */
   async appendMessage(
     sessionId: string,
+    userId: string,
     sender: 'user' | 'ethos' | 'system',
     content: string,
   ): Promise<void> {
-    const { rows } = await this.db.query<{ retention_mode: string }>(
-      'SELECT retention_mode FROM conversation_sessions WHERE id = $1',
-      [sessionId],
-    );
-    if (rows.length === 0) throw new ApiError('NOT_FOUND', '세션을 찾을 수 없습니다.');
+    const session = await this.load(sessionId, userId);
+    await this.writeMessage(sessionId, session.retention_mode, sender, content);
+  }
 
-    if (rows[0].retention_mode === 'ephemeral') {
+  /** 소유권이 이미 확인된 경로에서 쓰는 내부 기록. 중복 조회를 피한다. */
+  private async writeMessage(
+    sessionId: string,
+    retentionMode: string,
+    sender: 'user' | 'ethos' | 'system',
+    content: string,
+  ): Promise<void> {
+    if (retentionMode === 'ephemeral') {
       await this.ephemeral.append(sessionId, sender, content);
       return;
     }
@@ -287,14 +299,13 @@ export class SessionService {
     );
   }
 
-  async transcript(sessionId: string): Promise<Array<{ sender: string; content: string }>> {
-    const { rows } = await this.db.query<{ retention_mode: string }>(
-      'SELECT retention_mode FROM conversation_sessions WHERE id = $1',
-      [sessionId],
-    );
-    if (rows.length === 0) throw new ApiError('NOT_FOUND', '세션을 찾을 수 없습니다.');
+  async transcript(
+    sessionId: string,
+    userId: string,
+  ): Promise<Array<{ sender: string; content: string }>> {
+    const session = await this.load(sessionId, userId);
 
-    if (rows[0].retention_mode === 'ephemeral') {
+    if (session.retention_mode === 'ephemeral') {
       return this.ephemeral.read(sessionId);
     }
     const { rows: messages } = await this.db.query<{ sender: string; content_enc: Buffer }>(

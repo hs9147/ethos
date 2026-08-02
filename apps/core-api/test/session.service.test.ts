@@ -90,7 +90,7 @@ describe('비기억 모드 (ADR-0006)', () => {
     const decision = await decisions.create(userId, tenantId, '채용 결정', 'standard');
     const started = await sessions.start(userId, decision.id, 'quick', `s-${randomUUID()}`);
 
-    await sessions.appendMessage(started.session_id, 'user', '지금 뽑아야 할지 모르겠습니다.');
+    await sessions.appendMessage(started.session_id, userId, 'user', '지금 뽑아야 할지 모르겠습니다.');
 
     const { rows } = await core.query('SELECT 1 FROM messages WHERE session_id = $1', [
       started.session_id,
@@ -103,25 +103,25 @@ describe('비기억 모드 (ADR-0006)', () => {
     const decision = await decisions.create(userId, tenantId, '민감한 가족 문제', 'ephemeral');
     const started = await sessions.start(userId, decision.id, 'quick', `s-${randomUUID()}`);
 
-    await sessions.appendMessage(started.session_id, 'user', '가족 갈등에 대한 이야기');
+    await sessions.appendMessage(started.session_id, userId, 'user', '가족 갈등에 대한 이야기');
 
     const { rows } = await core.query('SELECT 1 FROM messages WHERE session_id = $1', [
       started.session_id,
     ]);
     expect(rows).toHaveLength(0);
-    expect(await sessions.transcript(started.session_id)).toHaveLength(1);
+    expect(await sessions.transcript(started.session_id, userId)).toHaveLength(1);
   });
 
   it('세션 종료 시 버퍼가 즉시 비워진다', async () => {
     const { userId, tenantId } = await fundedUser();
     const decision = await decisions.create(userId, tenantId, '일시적 고민', 'ephemeral');
     const started = await sessions.start(userId, decision.id, 'quick', `s-${randomUUID()}`);
-    await sessions.appendMessage(started.session_id, 'user', '사라져야 할 내용');
+    await sessions.appendMessage(started.session_id, userId, 'user', '사라져야 할 내용');
 
-    const ended = await sessions.end(started.session_id);
+    const ended = await sessions.end(started.session_id, userId);
 
     expect(ended.ephemeral_purged).toBe(true);
-    expect(await sessions.transcript(started.session_id)).toHaveLength(0);
+    expect(await sessions.transcript(started.session_id, userId)).toHaveLength(0);
   });
 
   it('애플리케이션이 우회해도 DB 트리거가 비기억 원문 저장을 거부한다', async () => {

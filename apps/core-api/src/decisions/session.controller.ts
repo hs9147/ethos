@@ -44,8 +44,6 @@ export class SessionController {
 
   @Post(':id/end')
   async end(@Auth() auth: AuthContext, @Param('id') sessionId: string) {
-    // 소유권 확인을 거치도록 explanation과 같은 load 경로를 태운다.
-    await this.sessions.explanation(sessionId, auth.userId);
-    return this.sessions.end(sessionId);
+    return this.sessions.end(sessionId, auth.userId);
   }
 }
