@@ -23,6 +23,10 @@ import { MemoryController } from './memory/memory.controller.js';
 import { CommunityService } from './community/community.service.js';
 import { CommunityController } from './community/community.controller.js';
 import { createQuestionGenerator } from './llm/llm.module.js';
+import { ReminderService } from './decisions/reminder.service.js';
+import { ExportService } from './privacy/export.service.js';
+import { DeletionService } from './privacy/deletion.service.js';
+import { PrivacyController } from './privacy/privacy.controller.js';
 
 @Global()
 @Module({
@@ -40,6 +44,7 @@ export class DbModule {}
     SessionController,
     MemoryController,
     CommunityController,
+    PrivacyController,
   ],
   providers: [
     AuthService,
@@ -70,6 +75,9 @@ export class DbModule {}
     },
     EphemeralBuffer,
     CommunityService,
+    ReminderService,
+    ExportService,
+    DeletionService,
     // 인증이 기본이고 @Public()이 예외다. 가드를 전역으로 두어
     // 새 엔드포인트가 실수로 열린 채 추가되지 않게 한다.
     { provide: APP_GUARD, useClass: AuthGuard },

@@ -453,8 +453,8 @@ CREATE TABLE moderation_actions (
 | 데이터 | 처리 |
 |---|---|
 | `users` | `deleted_at` 즉시, `purge_after`=+30일, 파기 배치가 행 삭제 |
-| 결정·대화·기억·그래프 | 소프트 삭제 즉시 → 30일 후 물리 파기 (CASCADE 순서: embeddings → memory → messages → sessions → case 하위 → case) |
-| `credit_transactions`, `credit_orders` | 전자상거래법 보존 대상. 별도 보존 스키마 `legal_hold`로 이동 후 사용자 식별자를 대체 키로 치환 |
+| 결정·대화·기억·그래프 | 소프트 삭제 즉시 → 30일 후 물리 파기. `users` 삭제 한 번으로 FK CASCADE가 전부 정리한다 (0011) |
+| `credit_transactions`, `credit_orders` | 전자상거래법 보존 대상. `legal_hold` 스키마로 이관 후 `user_id`를 비가역 `subject_key`로 치환. **이 두 테이블에는 일부러 CASCADE를 걸지 않는다** — 걸면 보존 이관을 건너뛰고 사라질 수 있다 |
 | `audit_events` | 1년 보존 유지 (내용 없음) |
 | Community `daily_answers` | 탈퇴 플로우에서 사용자 선택: 전체 삭제 또는 `author_detached_at` 기록 후 익명 유지. 매핑(`community_member_map`)은 무조건 파기 |
 | S3 내보내기 | 생성 후 7일 수명주기로 이미 소멸 |

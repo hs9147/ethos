@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
+    "batch": "tsx src/batch/main.ts",
     "build": "tsc --noEmit",
     "test": "vitest run"
   },
