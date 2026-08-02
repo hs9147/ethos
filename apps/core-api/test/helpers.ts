@@ -1,8 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { CommunityDb, CoreDb } from '../src/db/db.service.js';
 
-export const core = new CoreDb();
-export const community = new CommunityDb();
+/**
+ * 테스트는 **소유자 권한**으로 붙는다.
+ *
+ * 운영에서 앱은 `ethos_app`으로 붙지만(0013), 이 스위트는 앱이 하는 일뿐 아니라
+ * 배치가 하는 일(계정 파기, 원장 이관)과 시험 데이터 준비(오늘의 질문 발행)까지
+ * 함께 수행한다. 그 작업들은 설계상 앱 권한 밖이므로 소유자로 돌려야 한다.
+ *
+ * 앱 역할이 실제로 제한되는지는 두 곳에서 따로 검증한다:
+ *   - credit.service.test.ts의 `SET LOCAL ROLE ethos_app` 단언
+ *   - CI의 "앱 역할 권한 검증" 단계
+ * 환경에 CORE_APP_DATABASE_URL이 설정돼 있어도 여기서는 쓰지 않는다.
+ */
+const ownerUrl = (key: 'CORE_DATABASE_URL' | 'COMMUNITY_DATABASE_URL'): string => {
+  const url = process.env[key];
+  if (!url) throw new Error(`${key} is not set (tests require owner credentials)`);
+  return url;
+};
+
+export const core = new CoreDb(ownerUrl('CORE_DATABASE_URL'));
+export const community = new CommunityDb(ownerUrl('COMMUNITY_DATABASE_URL'));
 
 export async function createUser(): Promise<{ userId: string; tenantId: string }> {
   const suffix = randomUUID();
