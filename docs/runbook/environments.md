@@ -9,9 +9,12 @@
 | `CORE_DATABASE_URL` | Core DB 연결 문자열 | 결정·기억·크레딧·감사 |
 | `COMMUNITY_DATABASE_URL` | Community DB 연결 문자열 | ADR-0003에 따라 **반드시 Core와 다른 인스턴스** |
 | `PORT` | Core API 포트 | 기본 3000 |
-| `NODE_ENV` | 실행 모드 | `production`에서는 헤더 기반 사용자 식별이 차단된다 |
+| `NODE_ENV` | 실행 모드 | `production`에서는 목업 신원 공급자·목업 LLM 생성이 거부된다 |
+| `ETHOS_LLM` | 질문 생성기 모드 | `mock`(기본) 또는 `off`. `mock`은 production에서 거부된다 (ADR-0008) |
+| `EMAIL_HASH_SECRET` | 이메일 조회용 해시의 서버 비밀 | 바꾸면 기존 해시로 조회할 수 없다 |
+| `KMS_KEY_ID` | 테넌트 데이터 키 식별자 | 미설정 시 로컬 개발용 값 |
 
-미구현 항목(붙는 시점): `SESSION_SECRET`·OIDC 자격증명(M2-04), `PG_*` 결제 키(M5-02), `LLM_*`(M3-02), `REDIS_URL`(M3-06에서 인메모리 버퍼를 대체할 때).
+미구현 항목(붙는 시점): OIDC 자격증명(ADR-0007), `PG_*` 결제 키(M5-02), LLM 제공자 자격증명(ADR-0008), `REDIS_URL`(인메모리 버퍼 대체).
 
 ## 환경
 

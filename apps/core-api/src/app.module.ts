@@ -22,6 +22,7 @@ import { MemoryService } from './memory/memory.service.js';
 import { MemoryController } from './memory/memory.controller.js';
 import { CommunityService } from './community/community.service.js';
 import { CommunityController } from './community/community.controller.js';
+import { createQuestionGenerator } from './llm/llm.module.js';
 
 @Global()
 @Module({
@@ -44,9 +45,29 @@ export class DbModule {}
     AuthService,
     CreditService,
     DecisionService,
-    SessionService,
     QuestionService,
     MemoryService,
+    // 질문 생성기는 환경에 따라 붙거나 빠진다. 없으면 검수된 폴백 질문만 나온다.
+    {
+      provide: SessionService,
+      inject: [CoreDb, CreditService, EphemeralBuffer, QuestionService, MemoryService],
+      useFactory: (
+        db: CoreDb,
+        credits: CreditService,
+        ephemeral: EphemeralBuffer,
+        questions: QuestionService,
+        memories: MemoryService,
+      ) =>
+        new SessionService(
+          db,
+          credits,
+          ephemeral,
+          questions,
+          memories,
+          undefined,
+          createQuestionGenerator(),
+        ),
+    },
     EphemeralBuffer,
     CommunityService,
     // 인증이 기본이고 @Public()이 예외다. 가드를 전역으로 두어

@@ -11,3 +11,4 @@
 | [0005](0005-pgvector.md) | 벡터 검색은 전용 DB 없이 pgvector로 한다 | 채택 |
 | [0006](0006-ephemeral-storage-path.md) | 비기억 모드는 삭제가 아니라 별도 저장 경로로 구현한다 | 채택 |
 | [0007](0007-identity-provider-seam.md) | 신원 공급자를 인터페이스 뒤에 두고 세션 계층을 먼저 만든다 | 채택 |
+| [0008](0008-llm-seam-and-mock.md) | LLM을 클라이언트 경계 뒤에 두고 목업 어댑터로 먼저 완성한다 | 채택 |
