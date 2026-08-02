@@ -339,7 +339,12 @@ body `{ "reason": "pii", "detail": "..." }`. 동일 신고자 중복은 멱등 �
 | 커뮤니티 답변 작성 | 사용자당 일 5회 (질문은 하루 1개지만 수정 포함) |
 | 추천 | 사용자당 분당 30회 |
 | 주문 생성 | 사용자당 분당 3회 |
-| 전체 API | IP당 분당 300회 (WAF) |
+| 로그인 | IP당 분당 10회 (인증 전이라 사용자로 셀 수 없다) |
+| 전체 API | IP당 분당 300회 (WAF — 인프라 계층, 미구현) |
+
+초과 시 `429 RATE_LIMITED`와 `Retry-After` 헤더를 돌려주고, 모든 응답에
+`X-RateLimit-Limit`·`X-RateLimit-Remaining`을 실어 클라이언트가 미리 조절할 수 있게 한다.
+기준값의 진실은 `apps/core-api/src/common/rate-limit.guard.ts`의 `LIMITS`다.
 
 ## 이 명세가 고정하는 계약 요약
 

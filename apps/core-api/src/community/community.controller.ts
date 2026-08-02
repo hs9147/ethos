@@ -8,6 +8,7 @@ import { Body, Controller, Delete, Get, Inject, Param, Post, Put, Query } from '
 import { z } from 'zod';
 import { ApiError } from '../common/errors.js';
 import { Auth, Public, type AuthContext } from '../auth/auth.guard.js';
+import { LIMITS, RateLimit } from '../common/rate-limit.guard.js';
 import { CommunityService } from './community.service.js';
 
 const writeAnswerSchema = z.object({
@@ -36,6 +37,7 @@ export class CommunityController {
   }
 
   @Post('answers')
+  @RateLimit(LIMITS.communityAnswer)
   async write(@Auth() auth: AuthContext, @Body() body: unknown) {
     const parsed = writeAnswerSchema.safeParse(body);
     if (!parsed.success) {
@@ -66,6 +68,7 @@ export class CommunityController {
   }
 
   @Put('answers/:id/vote')
+  @RateLimit(LIMITS.vote)
   async vote(@Auth() auth: AuthContext, @Param('id') answerId: string) {
     return { vote_count: await this.community.vote(answerId, auth.communityMemberId) };
   }

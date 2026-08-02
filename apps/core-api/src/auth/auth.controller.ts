@@ -10,6 +10,7 @@ import { ApiError } from '../common/errors.js';
 import { AuthService, SESSION_TTL_MS } from './auth.service.js';
 import { Auth, AuthedRequest, Public, SESSION_COOKIE, type AuthContext } from './auth.guard.js';
 import { DevIdentityProvider, type IdentityProvider } from './identity-provider.js';
+import { LIMITS, RateLimit } from '../common/rate-limit.guard.js';
 
 const loginSchema = z.object({ code: z.string().min(1) });
 
@@ -23,6 +24,7 @@ export class AuthController {
   }
 
   @Public()
+  @RateLimit(LIMITS.login)
   @Post('login')
   async login(@Body() body: unknown, @Res({ passthrough: true }) res: Response) {
     const parsed = loginSchema.safeParse(body);
