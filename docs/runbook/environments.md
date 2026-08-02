@@ -28,7 +28,7 @@
 
 ### Vertex 자격증명 (ADC)
 
-애플리케이션은 자격증명이 **어디서 오는지 모른다** (ADR-0010). ADC가 아래 순서로 찾는다.
+애플리케이션은 자격증명이 **어디서 오는지 모른다** (ADR-0011). ADC가 아래 순서로 찾는다.
 
 | 경로 | 쓰는 곳 |
 |---|---|
@@ -40,11 +40,61 @@
 
 두 티어가 지금은 같은 모델(`gemini-3.1-flash-lite`)을 가리킨다. 질문 생성이 소형 모델에서 도는 것이므로, 평가 세트가 기준 미달을 알리면 `VERTEX_MODEL_LARGE`만 바꾼다 — 코드 변경은 필요 없다 (ADR-0011).
 
-설정이 맞는지는 배포 전에 확인한다. 설정·자격증명·호출 세 단계를 나눠 보여 준다.
+#### 자격증명이 잡히는지 확인
+
+배포 전에, 그리고 "왜 목업 문장이 나오지" 싶을 때 순서대로 본다. **앞 단계가 통과해야
+다음 단계가 의미가 있다.**
+
+**1. 변수가 애플리케이션 프로세스까지 도달했는가**
+
+셸에 export한 것과 컨테이너 안의 프로세스가 보는 것은 다르다. 절대 경로여야 한다 —
+상대 경로는 프로세스의 작업 디렉터리 기준으로 열린다.
+
+```bash
+echo "${GOOGLE_APPLICATION_CREDENTIALS:-<미설정>}"
+ls -l "$GOOGLE_APPLICATION_CREDENTIALS"
+```
+
+**2. 파일이 이 프로젝트의 키인가**
+
+`private_key`는 출력하지 않는다. 길이만 본다.
+
+```bash
+jq '{type, project_id, client_email, private_key_len: (.private_key | length)}' \
+  "$GOOGLE_APPLICATION_CREDENTIALS"
+```
+
+`type`이 `service_account`이고 `project_id`가 `cho-fam`이어야 한다. 프로젝트가 다르면
+토큰은 정상적으로 나오지만 호출에서 403이 난다 — 2단계를 건너뛰면 3단계 통과를 보고
+"자격증명은 되는데"라고 잘못 결론 내리게 된다.
+
+**3·4. 토큰이 나오는가, 그 토큰으로 호출이 되는가**
 
 ```bash
 pnpm --filter @ethos/core-api llm:check
 ```
+
+설정·자격증명·호출을 나눠 보여 준다. 셋의 대응 방법이 다르기 때문이다.
+
+| 증상 | 원인 |
+|---|---|
+| `✗ 설정` | `VERTEX_PROJECT_ID` 또는 `VERTEX_MODEL_LARGE` 미설정 |
+| `✗ 자격증명: Could not load the default credentials` | 파일 경로가 틀렸거나 프로세스에 변수가 안 닿았다 (1단계) |
+| `✗ 자격증명: invalid_grant` | 키가 삭제·비활성화됐거나 서버 시계가 어긋났다 |
+| `✗ 호출: vertex 403` | 프로젝트 불일치(2단계) 또는 `roles/aiplatform.user` 미부여 |
+| `✗ 호출: vertex 404` | 모델 이름이나 리전이 틀렸다 |
+| `✗ 호출: vertex 429` | 할당량 초과 |
+| `✗ 호출: ...MAX_TOKENS` | 사고 토큰이 출력 한도를 다 썼다 (ADR-0011) |
+
+`GOOGLE_APPLICATION_CREDENTIALS`가 설정되어 있으면 gcloud 로그인 파일보다 **먼저**
+쓰인다. 로컬에서 `gcloud auth application-default login`을 해도 안 먹는다면 이 변수가
+남아 있는지부터 본다.
+
+#### 키를 새로 만들 때
+
+`cho-fam`의 서비스 계정에 `roles/aiplatform.user`를 부여하고 JSON 키를 발급한다.
+조직 정책(`constraints/iam.disableServiceAccountKeyCreation`)으로 키 발급이 막혀 있으면
+워크로드 아이덴티티 연합을 쓴다 — 애플리케이션 코드는 어느 쪽이든 같다.
 
 ## 환경
 

@@ -24,11 +24,18 @@ async function main(): Promise<void> {
     await (await auth.getClient()).getAccessToken();
     console.log('✓ 자격증명 (ADC)');
   } catch (err) {
+    // 못 찾은 것과 거절당한 것은 대응이 다르다. 거절인데 "경로를 주라"고 하면
+    // 이미 준 경로를 다시 확인하게 만든다.
+    const message = (err as Error).message;
+    const notFound = /Could not load the default credentials/.test(message);
     fail(
       '자격증명',
-      `${(err as Error).message}\n` +
-        '  GOOGLE_APPLICATION_CREDENTIALS에 서비스 계정 키 경로를 주거나,\n' +
-        '  gcloud auth application-default login으로 만든 파일을 놓아야 한다.',
+      `${message}\n` +
+        (notFound
+          ? '  GOOGLE_APPLICATION_CREDENTIALS에 서비스 계정 키 경로를 주거나,\n' +
+            '  gcloud auth application-default login으로 만든 파일을 놓아야 한다.'
+          : '  자격증명은 찾았으나 거절당했다. 키가 삭제·비활성화됐는지,\n' +
+            '  서버 시계가 맞는지 확인한다.'),
     );
   }
 
