@@ -41,7 +41,7 @@ export function createQuestionGenerator(): QuestionGenerator | undefined {
  */
 function vertexClients(): { small: LlmClient; large: LlmClient } {
   const projectId = required('VERTEX_PROJECT_ID');
-  const region = process.env.VERTEX_REGION ?? 'us-east5';
+  const region = process.env.VERTEX_REGION ?? 'global';
 
   return {
     small: new VertexLlmClient({ projectId, region, modelId: required('VERTEX_MODEL_SMALL') }),

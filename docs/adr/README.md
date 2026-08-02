@@ -13,4 +13,5 @@
 | [0007](0007-identity-provider-seam.md) | 신원 공급자를 인터페이스 뒤에 두고 세션 계층을 먼저 만든다 | 채택 |
 | [0008](0008-llm-seam-and-mock.md) | LLM을 클라이언트 경계 뒤에 두고 목업 어댑터로 먼저 완성한다 | 채택 |
 | [0009](0009-metrics-cross-boundary.md) | 지표는 집계 수치만 경계를 넘게 하고 상관은 애플리케이션에서 한다 | 채택 |
-| [0010](0010-vertex-ai-provider.md) | LLM 제공자는 Vertex AI로 하고 인증은 ADC에 맡긴다 | 채택 |
+| [0010](0010-vertex-ai-provider.md) | LLM 제공자는 Vertex AI로 하고 인증은 ADC에 맡긴다 | 대체됨(→ 0011) |
+| [0011](0011-gemini-publisher.md) | Vertex 호출은 Google 퍼블리셔의 generateContent로 하고 두 티어 모두 Flash Lite를 쓴다 | 채택 |

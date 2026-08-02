@@ -25,9 +25,9 @@ LLM 자격증명은 **필요 없다.** 질문 생성기는 목업 어댑터로 �
 
 ```bash
 export ETHOS_LLM=vertex
-export VERTEX_PROJECT_ID="<프로젝트>"
-export VERTEX_MODEL_LARGE="<질문 생성 모델>"
-export VERTEX_MODEL_SMALL="<분류·요약 모델>"
+export VERTEX_PROJECT_ID=cho-fam
+export VERTEX_MODEL_LARGE=gemini-3.1-flash-lite
+export VERTEX_MODEL_SMALL=gemini-3.1-flash-lite
 gcloud auth application-default login      # 또는 GOOGLE_APPLICATION_CREDENTIALS
 
 pnpm --filter @ethos/core-api llm:check    # 설정·자격증명·호출을 나눠 확인한다
