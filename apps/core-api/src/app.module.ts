@@ -31,6 +31,8 @@ import { AdminService } from './admin/admin.service.js';
 import { AdminController } from './admin/admin.controller.js';
 import { OperatorGuard } from './admin/operator.guard.js';
 import { RateLimitGuard } from './common/rate-limit.guard.js';
+import { MetricsService } from './metrics/metrics.service.js';
+import { MetricsController } from './metrics/metrics.controller.js';
 
 @Global()
 @Module({
@@ -50,6 +52,7 @@ export class DbModule {}
     CommunityController,
     PrivacyController,
     AdminController,
+    MetricsController,
   ],
   providers: [
     AuthService,
@@ -84,6 +87,7 @@ export class DbModule {}
     ExportService,
     DeletionService,
     AdminService,
+    MetricsService,
     OperatorGuard,
     // 인증이 기본이고 @Public()이 예외다. 가드를 전역으로 두어
     // 새 엔드포인트가 실수로 열린 채 추가되지 않게 한다.

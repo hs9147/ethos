@@ -320,7 +320,8 @@ body `{ "reason": "pii", "detail": "..." }`. 동일 신고자 중복은 멱등 �
 
 | 메서드·경로 | 동작 |
 |---|---|
-| `GET /v1/admin/quality/questions` | 질문 유용성 평점·중복률·단계 이탈 대시보드 데이터 |
+| `GET /v1/admin/quality/questions` | 질문 유용성 평점·폴백률·단계별 응답률 |
+| `GET /v1/admin/metrics?days=30` | KPI 집계와 킬 크라이테리아 판정. 모든 비율이 분자·분모를 함께 담고, 분모가 0이면 값은 `null`이다 |
 | `GET /v1/admin/moderation/reports` | 신고 큐 |
 | `POST /v1/admin/moderation/answers/{id}` | `{ "action": "hide" \| "remove" \| "restore" }` |
 | `POST /v1/admin/messages/{id}/unlock` | 원문 열람. `reason` 10자 이상 필수, 감사 기록이 **먼저** 남은 뒤 내용이 나간다. admin 역할 전용 |
