@@ -1,0 +1,80 @@
+/**
+ * 속도 제한 가드.
+ *
+ * 기준값은 docs/ethos-api-spec.md "속도 제한 기준값"에서 왔다.
+ * 여기서 막는 것은 자동화된 남용이지 사람의 빠른 조작이 아니므로, 한도는 넉넉하다.
+ *
+ * 인증 전 엔드포인트는 IP로, 인증 후는 사용자로 센다 — 사용자로 세면 로그인하지 않은
+ * 공격자를 못 막고, IP로만 세면 같은 회사에서 접속한 여러 사용자가 서로를 막는다.
+ */
+import {
+  CanActivate,
+  ExecutionContext,
+  Inject,
+  Injectable,
+  SetMetadata,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import type { Response } from 'express';
+import { ApiError } from './errors.js';
+import type { AuthedRequest } from '../auth/auth.guard.js';
+import { InMemoryRateLimitStore, type RateLimitStore } from './rate-limit.store.js';
+
+const RATE_LIMIT_KEY = 'ethos:rate-limit';
+
+export interface RateLimitSpec {
+  limit: number;
+  windowSec: number;
+  /** user: 인증된 사용자 기준. ip: 원격 주소 기준(비로그인 포함). */
+  scope: 'user' | 'ip';
+}
+
+export const RateLimit = (spec: RateLimitSpec) => SetMetadata(RATE_LIMIT_KEY, spec);
+
+/** API 명세의 기준값. 한 곳에 모아 두어 명세와 대조하기 쉽게 한다. */
+export const LIMITS = {
+  answerSubmit: { limit: 10, windowSec: 60, scope: 'user' } as RateLimitSpec,
+  communityAnswer: { limit: 5, windowSec: 86_400, scope: 'user' } as RateLimitSpec,
+  vote: { limit: 30, windowSec: 60, scope: 'user' } as RateLimitSpec,
+  orderCreate: { limit: 3, windowSec: 60, scope: 'user' } as RateLimitSpec,
+  login: { limit: 10, windowSec: 60, scope: 'ip' } as RateLimitSpec,
+} as const;
+
+@Injectable()
+export class RateLimitGuard implements CanActivate {
+  constructor(
+    @Inject(Reflector) private readonly reflector: Reflector,
+    private readonly store: RateLimitStore = new InMemoryRateLimitStore(),
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const spec = this.reflector.getAllAndOverride<RateLimitSpec>(RATE_LIMIT_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (!spec) return true;
+
+    const http = context.switchToHttp();
+    const request = http.getRequest<AuthedRequest>();
+
+    const subject =
+      spec.scope === 'user' ? request.auth?.userId : (request.ip ?? request.socket?.remoteAddress);
+    // 주체를 특정할 수 없으면 세지 않는다. 전부 한 키로 묶으면 한 명이 전체를 막는다.
+    if (!subject) return true;
+
+    const handler = `${context.getClass().name}.${context.getHandler().name}`;
+    const result = await this.store.hit(`${handler}:${subject}`, spec.limit, spec.windowSec);
+
+    const response = http.getResponse<Response>();
+    response.setHeader('X-RateLimit-Limit', spec.limit);
+    response.setHeader('X-RateLimit-Remaining', result.remaining);
+
+    if (!result.allowed) {
+      response.setHeader('Retry-After', result.resetInSec);
+      throw new ApiError('RATE_LIMITED', '요청이 너무 잦습니다. 잠시 후 다시 시도해 주세요.', {
+        retry_after_sec: result.resetInSec,
+      });
+    }
+    return true;
+  }
+}

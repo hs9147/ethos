@@ -7,6 +7,7 @@ import { Body, Controller, Get, Inject, Param, Post } from '@nestjs/common';
 import { z } from 'zod';
 import { ApiError } from '../common/errors.js';
 import { Auth, type AuthContext } from '../auth/auth.guard.js';
+import { LIMITS, RateLimit } from '../common/rate-limit.guard.js';
 import { SessionService } from './session.service.js';
 
 const answerSchema = z.object({
@@ -25,6 +26,7 @@ export class SessionController {
   }
 
   @Post(':id/answers')
+  @RateLimit(LIMITS.answerSubmit)
   async answer(
     @Auth() auth: AuthContext,
     @Param('id') sessionId: string,

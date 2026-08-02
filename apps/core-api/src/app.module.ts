@@ -30,6 +30,7 @@ import { PrivacyController } from './privacy/privacy.controller.js';
 import { AdminService } from './admin/admin.service.js';
 import { AdminController } from './admin/admin.controller.js';
 import { OperatorGuard } from './admin/operator.guard.js';
+import { RateLimitGuard } from './common/rate-limit.guard.js';
 
 @Global()
 @Module({
@@ -87,6 +88,8 @@ export class DbModule {}
     // 인증이 기본이고 @Public()이 예외다. 가드를 전역으로 두어
     // 새 엔드포인트가 실수로 열린 채 추가되지 않게 한다.
     { provide: APP_GUARD, useClass: AuthGuard },
+    // 인증 가드 뒤에 평가된다. 사용자 기준 제한이 auth 컨텍스트를 필요로 하기 때문이다.
+    { provide: APP_GUARD, useClass: RateLimitGuard },
   ],
 })
 export class AppModule {}
