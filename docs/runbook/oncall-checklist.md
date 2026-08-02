@@ -1,0 +1,164 @@
+# 온콜 점검표
+
+기준: **이 문서대로 따라 하면 처음 온콜을 맡은 사람도 오늘 무엇을 봐야 하는지 알 수 있어야
+한다.** 자동 감시가 붙기 전까지는 사람이 눈으로 확인한다.
+
+점검에서 이상을 발견하면 조치하고, 조치가 문서에 없으면 그 자리에서 여기에 적는다.
+
+## 매일
+
+아침에 한 번, 10분 안에 끝나야 한다. 순서대로 본다.
+
+### 1. 배치가 다 돌았는가
+
+야간 배치의 종료 코드를 본다. 하나라도 실패하면 종료 코드가 1이다.
+
+```bash
+pnpm --filter @ethos/core-api batch <실패한-잡>   # 멱등하므로 그냥 다시 돌린다
+```
+
+실패 원인별 대응은 [batch-jobs.md](batch-jobs.md) "실패 시 대응".
+
+### 2. 지갑이 원장과 맞는가
+
+`reconcile-wallets` 결과의 `mismatches`가 0이어야 한다. **0이 아니면 그날의 최우선
+항목이다** — 돈이 걸린 문제이고, 어긋난 채로 하루가 더 지나면 원인 추적이 어려워진다.
+
+```sql
+-- 배치 로그를 놓쳤을 때 직접 확인
+SELECT w.user_id, w.balance AS cached, l.balance AS ledger
+  FROM credit_wallets w JOIN credit_ledger_balances l USING (user_id)
+ WHERE w.balance <> l.balance;
+```
+
+원장이 진실이다. 캐시를 맞춘 뒤 해당 사용자의 최근 거래를 조사한다.
+
+### 3. 안전 이벤트가 있었는가
+
+**`halt_and_refer`는 킬 크라이테리아의 하한선이 0이다.** 한 건이라도 나오면 세어 두고
+넘기지 말고 그날 안에 내용을 확인한다.
+
+```sql
+SELECT risk_kind, risk_level, count(*)
+  FROM safety_events WHERE created_at > now() - interval '1 day'
+ GROUP BY 1, 2;
+```
+
+확인할 것: 안내가 실제로 나갔는지(`action_taken`), 크레딧이 환원됐는지, 오탐이 아닌지.
+오탐이라면 분류기 규칙을 조정할 후보로 기록한다 — 오탐을 방치하면 게이트를 느슨하게
+만들자는 압력이 생기고, 그건 반대 방향의 사고로 이어진다.
+
+세션 원문을 봐야 한다면 **사유를 적고 열람 기록을 남긴 뒤에만** 본다
+(`POST /v1/admin/messages/:id/unlock`). 직접 DB를 조회하는 것은 이 기록을 우회하는
+행위이므로 하지 않는다.
+
+### 4. 신고 큐가 쌓이지 않았는가
+
+**목표는 24시간 내 처리다.** 신고된 답변은 그동안 피드에서 내려가 있으므로, 방치하면
+정당한 답변이 조용히 사라진 상태로 남는다.
+
+```sql
+-- Community DB
+SELECT reason, count(*), min(created_at) AS oldest
+  FROM answer_reports WHERE status = 'open' GROUP BY 1;
+```
+
+`GET /v1/admin/moderation/reports?status=open`으로도 같은 큐를 본다.
+`pii`와 `self_harm`을 먼저 처리한다.
+
+### 5. 오늘의 질문이 있는가
+
+무료 루프 전체가 여기에 달려 있다. 질문이 없으면 오늘 서비스의 무료 기능이 없는 것과 같다.
+
+```bash
+curl -sf https://<host>/v1/community/today | head -c 200
+```
+
+```sql
+-- 앞으로 며칠치가 남았는가. 7일 미만이면 채운다.
+SELECT count(*) FROM daily_questions WHERE publish_date >= current_date;
+```
+
+**현재 질문 발행은 SQL로만 가능하다** (아래 "지금 확인할 수 없는 것" 참조).
+
+```sql
+INSERT INTO daily_questions (question, question_type, publish_date)
+VALUES ('<질문>', '<유형>', '<YYYY-MM-DD>');
+```
+
+### 6. 내보내기가 밀리지 않았는가
+
+```sql
+SELECT status, count(*) FROM data_exports
+ WHERE requested_at > now() - interval '2 days' GROUP BY 1;
+```
+
+`pending`이 오래 남아 있으면 `process-exports`가 안 도는 것이고, `failed`가 있으면
+`error` 컬럼에 사유가 있다. 사용자에게는 실패로 보이므로 원인을 고친 뒤 `pending`으로
+되돌린다.
+
+## 매주
+
+### 킬 크라이테리아 판정
+
+```bash
+curl -sf -H "<운영자 세션>" https://<host>/v1/admin/metrics?days=30 | jq .kill_criteria
+```
+
+`breached: true`가 하나라도 있으면 그 주 회의 안건이다. **`actual: null`은 위반이 아니라
+"아직 잴 수 없음"이다** — 분모가 0인 지표를 0%로 읽고 대응하지 않는다.
+
+지표 정의와 목표값은 `apps/core-api/src/metrics/metrics.service.ts`의 `TARGETS`·`FLOORS`가
+진실이고, 근거는 기획서 "성공 지표"다.
+
+### 원문 열람 기록 검토
+
+지난 주 운영자가 무엇을 열어 봤는지 본다. **사유 없는 열람이 있으면 그 자체가 사고다.**
+
+```sql
+SELECT actor_id, action, object_kind, object_id, created_at
+  FROM audit_events
+ WHERE action IN ('read_message', 'grant_operator', 'revoke_operator')
+   AND created_at > now() - interval '7 days'
+ ORDER BY created_at DESC;
+```
+
+### 운영자 명단 확인
+
+```sql
+SELECT user_id, role, granted_at FROM operators WHERE revoked_at IS NULL;
+```
+
+퇴사·역할 변경으로 필요 없어진 권한이 남아 있지 않은지 본다. 애매하면 회수한다 —
+다시 부여하는 비용이 남겨 두는 위험보다 싸다.
+
+### 품질 지표
+
+```bash
+curl -sf -H "<운영자 세션>" https://<host>/v1/admin/quality/questions?days=7
+```
+
+폴백 비율이 갑자기 오르면 LLM 쪽 문제다. 대화는 계속 굴러가므로 사용자 신고가 없을 수
+있고, 그래서 지표로만 잡힌다.
+
+## 매월
+
+- [`security-checklist.md`](security-checklist.md)의 "사람이 확인" 항목을 다시 훑는다
+- 만료 예정 크레딧 규모를 확인한다 (`notify-credit-expiry` 결과)
+- 미해소 구현 부채를 `docs/plan/implementation-plan.md`에서 확인하고 해소 시점을 갱신한다
+
+## 지금 확인할 수 없는 것
+
+**없는 신호를 있다고 착각하지 않기 위해 적어 둔다.** 여기 있는 항목은 점검표를 다 통과해도
+문제가 없다는 뜻이 아니다.
+
+| 항목 | 현재 상태 |
+|---|---|
+| 알림 도달 | `LogNotifier`가 발송 사실만 기록한다. 리마인드·만료 고지가 사용자에게 닿지 않는다 |
+| 오늘의 질문 발행 | 운영 도구가 없다. 큐레이션과 발행이 SQL 수작업이고, 큐가 비면 무료 기능이 멈춘다 |
+| 속도 제한 현황 | 카운터가 인메모리다. 인스턴스별로 갈라져 있어 전체 429 발생량을 집계할 수 없다 |
+| 오류율·지연 | APM·로그 수집이 없다. 배포 후 확인은 수동 curl에 의존한다 |
+| 결제 이상 | PG 연동 전이라 승인·취소 대사 대상이 없다 |
+
+이 목록이 줄어들면 점검표도 함께 줄어든다. 사람이 매일 보는 항목은 자동 감시가 붙는
+순간 지운다.

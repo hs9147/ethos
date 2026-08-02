@@ -12,7 +12,7 @@
 | `incidents.md` | LLM 장애(폴백), PG 웹훅 유실(재대사), DB 장애 대응 | 미작성 — 해당 기능 구현 시 |
 | [`batch-jobs.md`](batch-jobs.md) | 보존·만료·대사 배치 목록과 수동 재실행 절차 | 작성됨 |
 | [`security-checklist.md`](security-checklist.md) | 보안 점검표 (자동 검증 / 사람 확인 / 미구현 구분) | 작성됨 |
-| `oncall-checklist.md` | 일일·주간 점검(지갑 대사, 신고 큐, 안전 이벤트) | 미작성 — M5 파일럿 전 |
-| `releases.md` | 배포 기록 (날짜·태그·변경·마이그레이션·배포자) | 미작성 — 첫 배포 시 시작 |
+| [`oncall-checklist.md`](oncall-checklist.md) | 일일·주간 점검(지갑 대사, 신고 큐, 안전 이벤트) | 작성됨 |
+| [`releases.md`](releases.md) | 배포 기록 (날짜·태그·변경·마이그레이션·배포자) | 작성됨 — 기록은 첫 배포부터 |
 
 사용자 매뉴얼은 `docs/manual/`에 두며, 사용자 노출 기능의 출시 PR에서 작성한다.
