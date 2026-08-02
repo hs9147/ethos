@@ -1,0 +1,274 @@
+/**
+ * 크레딧 원장.
+ *
+ * ADR-0002: 크레딧은 구매로만 취득하는 유료 재화이며, 원장은 추가 전용이다.
+ * 잔액(credit_wallets)은 파생 캐시이고 진실은 언제나 원장 합산이다.
+ *
+ * 원장 유형의 의미
+ *   purchase : 결제 승인으로 크레딧이 생긴다. 이 행이 곧 소진 단위(lot)이며 12개월 후 만료된다.
+ *   consume  : 결정 세션 시작으로 차감된다. 어느 lot에서 빠졌는지 lot_id에 남긴다.
+ *   refund   : 세션이 안전 게이트로 중단되어 크레딧을 되돌려준다 (돈이 아니라 크레딧의 환원).
+ *   expire   : 유효기간이 지난 lot의 잔여분을 소멸시킨다.
+ *   adjust   : 결제 취소(환불)로 크레딧을 회수하거나, 운영자가 보정한다. 부호 제약이 없다.
+ */
+import { Inject, Injectable } from '@nestjs/common';
+import type pg from 'pg';
+import { ApiError } from '../common/errors.js';
+import { CoreDb } from '../db/db.service.js';
+
+/** 세션 모드별 크레딧 소비량. 기획서 "크레딧 소비" 표. */
+export const SESSION_COST = { quick: 1, deep: 5, family: 20 } as const;
+export type SessionMode = keyof typeof SESSION_COST;
+
+/** 구매 크레딧의 유효기간. 기획서 권고값. */
+export const CREDIT_VALIDITY = '12 months';
+
+interface Lot {
+  id: string;
+  remaining: number;
+}
+
+export interface LedgerEntry {
+  id: string;
+  kind: string;
+  amount: number;
+  reason: string;
+  created_at: Date;
+}
+
+@Injectable()
+export class CreditService {
+  constructor(@Inject(CoreDb) private readonly db: CoreDb) {}
+
+  async getBalance(userId: string): Promise<number> {
+    const { rows } = await this.db.query<{ balance: number }>(
+      'SELECT balance FROM credit_wallets WHERE user_id = $1',
+      [userId],
+    );
+    return rows[0]?.balance ?? 0;
+  }
+
+  /**
+   * 결제 승인 반영. PG 웹훅에서 호출한다.
+   * 같은 idempotency_key의 재요청은 원장을 두 번 쓰지 않는다 (웹훅 재전송 대비).
+   */
+  async recordPurchase(
+    userId: string,
+    orderId: string,
+    credits: number,
+    idempotencyKey: string,
+  ): Promise<{ balance: number; replayed: boolean }> {
+    return this.db.tx(async (client) => {
+      const existing = await client.query('SELECT 1 FROM credit_transactions WHERE idempotency_key = $1', [
+        idempotencyKey,
+      ]);
+      if (existing.rowCount) {
+        return { balance: await this.balanceIn(client, userId), replayed: true };
+      }
+
+      await client.query(
+        `INSERT INTO credit_transactions
+           (user_id, kind, amount, order_id, idempotency_key, reason, expires_at)
+         VALUES ($1, 'purchase', $2, $3, $4, 'credit pack purchase', now() + interval '${CREDIT_VALIDITY}')`,
+        [userId, credits, orderId, idempotencyKey],
+      );
+      const balance = await this.applyToWallet(client, userId, credits);
+      return { balance, replayed: false };
+    });
+  }
+
+  /**
+   * 크레딧 차감. 만료가 임박한 lot부터 FIFO로 소진한다.
+   * 잔액이 모자라면 402 INSUFFICIENT_CREDITS.
+   */
+  async consume(
+    userId: string,
+    amount: number,
+    opts: { reason: string; sessionId?: string; idempotencyKey: string },
+  ): Promise<{ balance: number; replayed: boolean }> {
+    if (amount <= 0) throw new ApiError('VALIDATION_FAILED', '차감액은 양수여야 합니다.');
+
+    return this.db.tx(async (client) => {
+      // 재요청 판정. 다중 lot 차감은 행이 여러 개이므로 키에 접미사를 붙인다.
+      const replay = await client.query('SELECT 1 FROM credit_transactions WHERE idempotency_key LIKE $1', [
+        `${opts.idempotencyKey}:%`,
+      ]);
+      if (replay.rowCount) {
+        return { balance: await this.balanceIn(client, userId), replayed: true };
+      }
+
+      // 같은 사용자의 동시 차감을 직렬화한다.
+      await client.query('SELECT 1 FROM credit_wallets WHERE user_id = $1 FOR UPDATE', [userId]);
+
+      const lots = await this.openLots(client, userId);
+      const available = lots.reduce((sum, lot) => sum + lot.remaining, 0);
+      if (available < amount) {
+        throw new ApiError('INSUFFICIENT_CREDITS', `크레딧이 부족합니다. ${amount}크레딧이 필요합니다.`, {
+          required: amount,
+          balance: available,
+        });
+      }
+
+      let left = amount;
+      let index = 0;
+      for (const lot of lots) {
+        if (left === 0) break;
+        const take = Math.min(lot.remaining, left);
+        await client.query(
+          `INSERT INTO credit_transactions
+             (user_id, kind, amount, session_id, lot_id, idempotency_key, reason)
+           VALUES ($1, 'consume', $2, $3, $4, $5, $6)`,
+          [userId, -take, opts.sessionId ?? null, lot.id, `${opts.idempotencyKey}:${index}`, opts.reason],
+        );
+        left -= take;
+        index += 1;
+      }
+
+      const balance = await this.applyToWallet(client, userId, -amount);
+      return { balance, replayed: false };
+    });
+  }
+
+  /**
+   * 세션 차감분 환원. 안전 게이트로 중단된 세션에서 호출한다 (API 명세 422 SAFETY_LIMITED).
+   * 빠져나간 lot 그대로 되돌려 lot별 잔여가 어긋나지 않게 한다.
+   */
+  async refundSession(userId: string, sessionId: string, reason: string): Promise<number> {
+    return this.db.tx(async (client) => {
+      const key = `refund:${sessionId}`;
+      const replay = await client.query('SELECT 1 FROM credit_transactions WHERE idempotency_key LIKE $1', [
+        `${key}:%`,
+      ]);
+      if (replay.rowCount) return this.balanceIn(client, userId);
+
+      const { rows: consumed } = await client.query<{ lot_id: string; amount: number }>(
+        `SELECT lot_id, SUM(amount)::int AS amount
+           FROM credit_transactions
+          WHERE session_id = $1 AND kind = 'consume'
+          GROUP BY lot_id`,
+        [sessionId],
+      );
+      if (consumed.length === 0) return this.balanceIn(client, userId);
+
+      let total = 0;
+      for (const [i, row] of consumed.entries()) {
+        const give = -row.amount; // consume은 음수이므로 뒤집으면 환원액
+        await client.query(
+          `INSERT INTO credit_transactions
+             (user_id, kind, amount, session_id, lot_id, idempotency_key, reason)
+           VALUES ($1, 'refund', $2, $3, $4, $5, $6)`,
+          [userId, give, sessionId, row.lot_id, `${key}:${i}`, reason],
+        );
+        total += give;
+      }
+      return this.applyToWallet(client, userId, total);
+    });
+  }
+
+  /**
+   * 만료 배치. 유효기간이 지난 lot의 잔여분을 소멸시킨다.
+   * 멱등 키에 lot id를 넣어 같은 날 두 번 돌아도 중복 만료되지 않는다.
+   */
+  async expireLots(now = new Date()): Promise<{ expired: number; credits: number }> {
+    return this.db.tx(async (client) => {
+      const { rows } = await client.query<{ id: string; user_id: string; remaining: number }>(
+        `SELECT p.id, p.user_id, (p.amount + COALESCE(SUM(c.amount), 0))::int AS remaining
+           FROM credit_transactions p
+           LEFT JOIN credit_transactions c ON c.lot_id = p.id
+          WHERE p.kind = 'purchase' AND p.expires_at IS NOT NULL AND p.expires_at <= $1
+          GROUP BY p.id, p.user_id, p.amount
+         HAVING (p.amount + COALESCE(SUM(c.amount), 0)) > 0`,
+        [now],
+      );
+
+      let credits = 0;
+      for (const lot of rows) {
+        await client.query(
+          `INSERT INTO credit_transactions (user_id, kind, amount, lot_id, idempotency_key, reason)
+           VALUES ($1, 'expire', $2, $3, $4, 'credit validity elapsed')
+           ON CONFLICT (idempotency_key) DO NOTHING`,
+          [lot.user_id, -lot.remaining, lot.id, `expire:${lot.id}`],
+        );
+        await this.applyToWallet(client, lot.user_id, -lot.remaining);
+        credits += lot.remaining;
+      }
+      return { expired: rows.length, credits };
+    });
+  }
+
+  /** 대사 배치. 지갑 캐시와 원장 합산의 불일치를 찾는다. */
+  async reconcile(): Promise<Array<{ user_id: string; wallet: number; ledger: number }>> {
+    const { rows } = await this.db.query<{ user_id: string; wallet: number; ledger: number }>(
+      `SELECT w.user_id, w.balance AS wallet, COALESCE(l.balance, 0) AS ledger
+         FROM credit_wallets w
+         LEFT JOIN credit_ledger_balances l ON l.user_id = w.user_id
+        WHERE w.balance <> COALESCE(l.balance, 0)`,
+    );
+    return rows;
+  }
+
+  async history(userId: string, limit = 20): Promise<LedgerEntry[]> {
+    const { rows } = await this.db.query<LedgerEntry>(
+      `SELECT id, kind, amount, reason, created_at
+         FROM credit_transactions WHERE user_id = $1
+        ORDER BY created_at DESC, id LIMIT $2`,
+      [userId, limit],
+    );
+    return rows;
+  }
+
+  /** 만료 예정 잔여분. 지갑 조회에 함께 노출한다 (사전 고지). */
+  async expiringLots(userId: string): Promise<Array<{ amount: number; expires_at: Date }>> {
+    const { rows } = await this.db.query<{ amount: number; expires_at: Date }>(
+      `SELECT (p.amount + COALESCE(SUM(c.amount), 0))::int AS amount, p.expires_at
+         FROM credit_transactions p
+         LEFT JOIN credit_transactions c ON c.lot_id = p.id
+        WHERE p.user_id = $1 AND p.kind = 'purchase'
+          AND p.expires_at IS NOT NULL AND p.expires_at > now()
+        GROUP BY p.id, p.amount, p.expires_at
+       HAVING (p.amount + COALESCE(SUM(c.amount), 0)) > 0
+        ORDER BY p.expires_at`,
+      [userId],
+    );
+    return rows;
+  }
+
+  private async openLots(client: pg.PoolClient, userId: string): Promise<Lot[]> {
+    const { rows } = await client.query<Lot>(
+      `SELECT p.id, (p.amount + COALESCE(SUM(c.amount), 0))::int AS remaining
+         FROM credit_transactions p
+         LEFT JOIN credit_transactions c ON c.lot_id = p.id
+        WHERE p.user_id = $1 AND p.kind = 'purchase'
+          AND (p.expires_at IS NULL OR p.expires_at > now())
+        GROUP BY p.id, p.amount, p.expires_at
+       HAVING (p.amount + COALESCE(SUM(c.amount), 0)) > 0
+        ORDER BY p.expires_at ASC NULLS LAST, p.created_at ASC`,
+      [userId],
+    );
+    return rows;
+  }
+
+  private async applyToWallet(client: pg.PoolClient, userId: string, delta: number): Promise<number> {
+    // INSERT ... ON CONFLICT DO UPDATE는 쓸 수 없다. PostgreSQL이 충돌을 감지하기 전에
+    // 삽입 후보 행에 CHECK(balance >= 0)를 먼저 평가하므로, 음수 delta가 그대로 걸린다.
+    // 지갑 행을 먼저 보장한 뒤 UPDATE로 증감한다.
+    await client.query(
+      'INSERT INTO credit_wallets (user_id, balance) VALUES ($1, 0) ON CONFLICT DO NOTHING',
+      [userId],
+    );
+    const { rows } = await client.query<{ balance: number }>(
+      `UPDATE credit_wallets SET balance = balance + $2, updated_at = now()
+        WHERE user_id = $1 RETURNING balance`,
+      [userId, delta],
+    );
+    return rows[0].balance;
+  }
+
+  private async balanceIn(client: pg.PoolClient, userId: string): Promise<number> {
+    const { rows } = await client.query<{ balance: number }>(
+      'SELECT balance FROM credit_wallets WHERE user_id = $1',
+      [userId],
+    );
+    return rows[0]?.balance ?? 0;
+  }
+}

@@ -1,1 +1,66 @@
-# ethos
+# Ethos
+
+의사결정 철학을 위한 질문형 AI. 답을 대신 내리지 않고, 사용자가 자신의 기준과 가정을
+질문으로 명료화하고 결정 후 회고까지 완주하도록 돕는다.
+
+## 문서
+
+| 문서 | 내용 |
+|---|---|
+| [기획](docs/ethos-proposal.md) | 제품 전략, 크레딧 수익 모델, 오늘의 질문, KPI |
+| [아키텍처](docs/ethos-architecture.md) | 시스템 구조와 핵심 구조 결정 |
+| [데이터 모델](docs/ethos-data-model.md) | DDL 수준 스키마와 불변식 |
+| [API 명세](docs/ethos-api-spec.md) | v1 REST 계약 |
+| [개발 원칙](docs/dev-principles.md) | 문서·현황·ADR·런북 운영 규칙 |
+| [구현 현황](docs/plan/implementation-plan.md) | 마일스톤과 작업 상태 |
+| [ADR](docs/adr/README.md) | 의사결정 기록 |
+| [런북](docs/runbook/README.md) | 배포·운영 매뉴얼 |
+
+## 구조
+
+```
+apps/core-api      Core API (NestJS 모듈러 모놀리스)
+packages/db        마이그레이션과 러너
+```
+
+AI 서비스(Python FastAPI)는 M3에서 추가된다 (ADR-0001).
+
+## 시작하기
+
+로컬 환경 세팅은 [runbook/environments.md](docs/runbook/environments.md)를 따른다. 요약:
+
+```bash
+pnpm install
+export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
+export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
+pnpm db:migrate                       # 소유자 권한
+export CORE_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_core"
+export COMMUNITY_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_community"
+pnpm --filter @ethos/core-api test    # 실제 PostgreSQL에 붙는다
+pnpm --filter @ethos/core-api dev
+```
+
+## 현재 구현된 것
+
+- 스키마 전체 (Core 7개 + Community 1개 마이그레이션)
+- 크레딧 원장: 구매·FIFO 차감·세션 환원·만료·대사 (구매 전용, 추가 전용)
+- 결정 케이스: 생성·확정·회고, 세션 시작 시 크레딧 소비, 안전 게이트 환원
+- 비기억 모드: Core DB를 거치지 않는 별도 저장 경로 + DB 트리거 방어
+- 커뮤니티: 오늘의 질문, 답변 작성, 게시 전 민감정보 게이트, 추천 순위, 신고
+- 인증: 서버 세션·전역 가드·테넌트 준비 (OIDC 어댑터는 미연결)
+- 질문 엔진: FSM 기반 단계 진행, 출력 검증, 폴백, 안전 게이트, 설명 패널
+- 승인형 기억: 제안·승인·적용 범위·수정·삭제·파기, 승인된 것만 대화에 사용
+- LLM 배선: 작업별 모델 라우팅, 프롬프트 구성, 응답 파싱, 목업 어댑터
+- 데이터 권리: 내보내기, 계정 삭제(30일 유예·법정 보존 이관), 목적별 동의
+- 배치 10종: 파기·만료·대사·리마인드·내보내기 ([런북](docs/runbook/batch-jobs.md))
+- 운영: 운영자 RBAC, 신고 큐·모더레이션, 사유 필수 원문 열람, 품질 대시보드
+- CI: 마이그레이션·타입·테스트·DB 역할 권한·배치 멱등성 검증
+
+## 아직 없는 것
+
+OIDC 어댑터, 실제 LLM 제공자 어댑터, 실제 임베딩 모델, 결제 PG 연동,
+알림 채널, Redis 버퍼, 웹 프런트엔드. 각 항목의 계획은 [구현 현황](docs/plan/implementation-plan.md) 참조.
+
+질문 문장은 현재 목업 어댑터나 검수된 폴백 템플릿에서 나온다 — **언어 모델의 산물이 아니므로
+질문 품질을 지금 평가할 수 없다.** 제공자 어댑터를 붙이면 같은 FSM·검증기 위에서
+표현만 달라진다 (ADR-0004, ADR-0008).

@@ -1,0 +1,409 @@
+/**
+ * 결정 세션.
+ *
+ * 크레딧 소비 지점은 세션 시작 하나뿐이다 (API 명세 "이 명세가 고정하는 계약").
+ * 안전 게이트로 중단되면 자동 환원한다.
+ *
+ * ADR-0006: 비기억 세션의 대화 원문은 Core DB에 저장하지 않는다. 이 서비스는
+ * ephemeral 세션에 대해 messages 경로를 아예 호출하지 않으며, 실수로 호출해도
+ * DB 트리거가 거부한다.
+ */
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import { ApiError } from '../common/errors.js';
+import { CoreDb } from '../db/db.service.js';
+import { CreditService, SESSION_COST, type SessionMode } from '../credits/credit.service.js';
+import { QuestionService, type Issued, type QuestionGenerator } from '../questions/question.service.js';
+import { deserialize, halt, serialize, type FsmState } from '../questions/fsm.js';
+import { RuleSafetyClassifier, type SafetyClassifier } from '../safety/safety.classifier.js';
+import { MemoryService } from '../memory/memory.service.js';
+import { EphemeralBuffer } from './ephemeral.buffer.js';
+
+/** FSM의 시작 단계. 안전 확인이 언제나 첫 관문이다 (ADR-0004). */
+export const INITIAL_STAGE = 'safety_check';
+
+export interface StartedSession {
+  session_id: string;
+  mode: SessionMode;
+  fsm_state: string;
+  credits_consumed: number;
+  wallet_balance: number;
+}
+
+export interface AnswerResult {
+  issued: Issued;
+  progress: { stage: string; asked: number };
+  /** 제한 모드 안내. 대화는 계속되지만 전문가 확인을 붙인다. */
+  notice?: string;
+}
+
+@Injectable()
+export class SessionService {
+  constructor(
+    @Inject(CoreDb) private readonly db: CoreDb,
+    @Inject(CreditService) private readonly credits: CreditService,
+    @Inject(EphemeralBuffer) private readonly ephemeral: EphemeralBuffer,
+    @Inject(QuestionService) private readonly questions: QuestionService,
+    @Inject(MemoryService) private readonly memories: MemoryService,
+    private readonly safety: SafetyClassifier = new RuleSafetyClassifier(),
+    /** LLM 어댑터는 M3-02에서 주입된다. 없으면 폴백 질문으로 대화가 굴러간다. */
+    private readonly generator?: QuestionGenerator,
+  ) {}
+
+  /**
+   * 세션 시작.
+   *
+   * 세션 ID를 먼저 만들고 그 ID로 차감한다. 원장은 추가 전용이라 나중에 세션을
+   * 이어 붙일 수 없기 때문이다 — 차감 행이 처음부터 세션을 가리켜야 환원이 가능하다.
+   */
+  async start(
+    userId: string,
+    caseId: string,
+    mode: SessionMode,
+    idempotencyKey: string,
+  ): Promise<StartedSession> {
+    const { rows: cases } = await this.db.query<{ tenant_id: string; retention_mode: string }>(
+      `SELECT tenant_id, retention_mode FROM decision_cases
+        WHERE id = $1 AND created_by = $2 AND deleted_at IS NULL`,
+      [caseId, userId],
+    );
+    if (cases.length === 0) throw new ApiError('NOT_FOUND', '결정을 찾을 수 없습니다.');
+
+    const sessionId = randomUUID();
+    const cost = SESSION_COST[mode];
+    const { balance } = await this.credits.consume(userId, cost, {
+      reason: `session start (${mode})`,
+      sessionId,
+      idempotencyKey,
+    });
+
+    try {
+      await this.db.query(
+        `INSERT INTO conversation_sessions
+           (id, case_id, tenant_id, user_id, mode, retention_mode, fsm_state)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          sessionId,
+          caseId,
+          cases[0].tenant_id,
+          userId,
+          mode,
+          cases[0].retention_mode,
+          serialize(this.questions.start(mode)),
+        ],
+      );
+    } catch (err) {
+      // 세션을 못 만들었으면 차감이 남아서는 안 된다.
+      await this.credits
+        .refundSession(userId, sessionId, 'session creation failed')
+        .catch(() => undefined);
+      throw err;
+    }
+
+    return {
+      session_id: sessionId,
+      mode,
+      fsm_state: INITIAL_STAGE,
+      credits_consumed: cost,
+      wallet_balance: balance,
+    };
+  }
+
+  /**
+   * 답변 제출과 다음 질문. API 명세가 두 행위를 하나로 합친 엔드포인트의 본체다.
+   *
+   * 순서가 중요하다: 안전 분류가 언제나 먼저다. 위험 신호가 있으면 질문을 만들지
+   * 않고 대화를 끝낸다 — 성찰 질문이 위기 상황을 악화시키지 않게 하기 위해서다.
+   */
+  async answer(sessionId: string, userId: string, text: string): Promise<AnswerResult> {
+    const session = await this.load(sessionId, userId);
+    if (session.ended_at) throw new ApiError('INVALID_STATE', '이미 종료된 세션입니다.');
+
+    const verdict = await this.safety.classify(text);
+    if (verdict.level === 'halt_and_refer') {
+      await this.haltForSafety(sessionId, userId, verdict.kind ?? 'self_harm', 'halt_and_refer');
+      throw new ApiError('SAFETY_LIMITED', verdict.guidance ?? '대화를 중단했습니다.', {
+        refunded: true,
+      });
+    }
+    if (verdict.level === 'limit_mode') {
+      await this.db.query(
+        `INSERT INTO safety_events (session_id, risk_kind, risk_level, action_taken)
+         VALUES ($1, $2, 'limit_mode', 'professional referral notice')`,
+        [sessionId, verdict.kind],
+      );
+    }
+
+    await this.appendMessage(sessionId, 'user', text);
+    await this.markLatestQuestionAnswered(sessionId, session.retention_mode);
+
+    const asked = await this.askedQuestions(sessionId, session.retention_mode);
+    const state = deserialize(session.fsm_state, session.mode);
+    // 승인된 기억만 돌아온다. 미승인 후보는 함수가 걸러낸다 (ADR-0005).
+    const recalled = await this.memories.recall(userId, text, { limit: 3 });
+    const { issued, state: nextState } = await this.questions.issue(
+      state,
+      {
+        askedTexts: asked,
+        recentAnswers: [text],
+        memorySummaries: recalled.map((m) => m.summary),
+      },
+      this.generator,
+    );
+
+    if (issued.kind === 'question') {
+      await this.appendMessage(sessionId, 'ethos', issued.text);
+      await this.recordQuestionEvent(
+        sessionId,
+        session.retention_mode,
+        issued,
+        recalled.map((m) => m.id),
+      );
+      await this.memories.markUsed(recalled.map((m) => m.id));
+    }
+
+    await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
+      sessionId,
+      serialize(nextState),
+    ]);
+
+    return {
+      issued,
+      progress: { stage: nextState.stage, asked: nextState.totalAsked },
+      notice: verdict.level === 'limit_mode' ? verdict.guidance : undefined,
+    };
+  }
+
+  /**
+   * 세션의 첫 질문. 시작 직후 사용자의 답변 없이 한 번 호출한다.
+   */
+  async openingQuestion(sessionId: string, userId: string): Promise<AnswerResult> {
+    const session = await this.load(sessionId, userId);
+    const state = deserialize(session.fsm_state, session.mode);
+    const { issued, state: nextState } = await this.questions.issue(state, {}, this.generator);
+
+    if (issued.kind === 'question') {
+      await this.appendMessage(sessionId, 'ethos', issued.text);
+      await this.recordQuestionEvent(sessionId, session.retention_mode, issued);
+    }
+    await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
+      sessionId,
+      serialize(nextState),
+    ]);
+
+    return { issued, progress: { stage: nextState.stage, asked: nextState.totalAsked } };
+  }
+
+  /**
+   * 안전 게이트 발동. 성찰 대화를 중단하고 차감분을 환원한다.
+   * API 명세상 422 SAFETY_LIMITED로 이어지는 서버 측 처리다.
+   */
+  async haltForSafety(
+    sessionId: string,
+    userId: string,
+    riskKind: string,
+    riskLevel: 'limit_mode' | 'halt_and_refer',
+  ): Promise<{ refunded_balance: number }> {
+    await this.db.query(
+      `INSERT INTO safety_events (session_id, risk_kind, risk_level, action_taken)
+       VALUES ($1, $2, $3, $4)`,
+      [
+        sessionId,
+        riskKind,
+        riskLevel,
+        riskLevel === 'halt_and_refer' ? 'halted and referred' : 'limited',
+      ],
+    );
+
+    // 제한 모드는 대화를 계속할 수 있으므로 환원 대상이 아니다.
+    if (riskLevel !== 'halt_and_refer') {
+      return { refunded_balance: await this.credits.getBalance(userId) };
+    }
+
+    await this.db.query(
+      `UPDATE conversation_sessions SET ended_at = now(), end_reason = 'safety_halt' WHERE id = $1`,
+      [sessionId],
+    );
+    // FSM도 중단 상태로 고정해 재접속으로 대화가 이어지지 않게 한다.
+    const { rows } = await this.db.query<{ fsm_state: string; mode: SessionMode }>(
+      'SELECT fsm_state, mode FROM conversation_sessions WHERE id = $1',
+      [sessionId],
+    );
+    if (rows.length > 0) {
+      const halted = halt(deserialize(rows[0].fsm_state, rows[0].mode));
+      await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
+        sessionId,
+        serialize(halted),
+      ]);
+    }
+
+    await this.ephemeral.purge(sessionId);
+    const balance = await this.credits.refundSession(userId, sessionId, 'safety halt refund');
+    return { refunded_balance: balance };
+  }
+
+  /** 세션 종료. 비기억 세션이면 이 시점에 버퍼를 비운다. */
+  async end(sessionId: string): Promise<{ ephemeral_purged: boolean }> {
+    const { rows } = await this.db.query<{ retention_mode: string }>(
+      `UPDATE conversation_sessions
+          SET ended_at = now(), end_reason = coalesce(end_reason, 'completed')
+        WHERE id = $1 RETURNING retention_mode`,
+      [sessionId],
+    );
+    if (rows.length === 0) throw new ApiError('NOT_FOUND', '세션을 찾을 수 없습니다.');
+
+    if (rows[0].retention_mode === 'ephemeral') {
+      await this.ephemeral.purge(sessionId);
+      return { ephemeral_purged: true };
+    }
+    return { ephemeral_purged: false };
+  }
+
+  /**
+   * 대화 기록. 저장 경로가 모드에 따라 갈린다 (ADR-0006).
+   * standard는 Core DB, ephemeral은 TTL 버퍼로만 간다.
+   */
+  async appendMessage(
+    sessionId: string,
+    sender: 'user' | 'ethos' | 'system',
+    content: string,
+  ): Promise<void> {
+    const { rows } = await this.db.query<{ retention_mode: string }>(
+      'SELECT retention_mode FROM conversation_sessions WHERE id = $1',
+      [sessionId],
+    );
+    if (rows.length === 0) throw new ApiError('NOT_FOUND', '세션을 찾을 수 없습니다.');
+
+    if (rows[0].retention_mode === 'ephemeral') {
+      await this.ephemeral.append(sessionId, sender, content);
+      return;
+    }
+
+    await this.db.query(
+      `INSERT INTO messages (session_id, sender, content_enc, seq)
+       VALUES ($1, $2, $3,
+         (SELECT coalesce(max(seq), 0) + 1 FROM messages WHERE session_id = $1))`,
+      [sessionId, sender, Buffer.from(content, 'utf8')],
+    );
+  }
+
+  async transcript(sessionId: string): Promise<Array<{ sender: string; content: string }>> {
+    const { rows } = await this.db.query<{ retention_mode: string }>(
+      'SELECT retention_mode FROM conversation_sessions WHERE id = $1',
+      [sessionId],
+    );
+    if (rows.length === 0) throw new ApiError('NOT_FOUND', '세션을 찾을 수 없습니다.');
+
+    if (rows[0].retention_mode === 'ephemeral') {
+      return this.ephemeral.read(sessionId);
+    }
+    const { rows: messages } = await this.db.query<{ sender: string; content_enc: Buffer }>(
+      'SELECT sender, content_enc FROM messages WHERE session_id = $1 ORDER BY seq',
+      [sessionId],
+    );
+    return messages.map((m) => ({ sender: m.sender, content: m.content_enc.toString('utf8') }));
+  }
+
+  /**
+   * 설명 패널의 원천. 어떤 질문을 왜 했고 무엇을 참조했는지 돌려준다.
+   * 비기억 세션에는 기록이 없으므로 빈 배열이다 — 그것이 약속한 동작이다.
+   */
+  async explanation(sessionId: string, userId: string) {
+    const session = await this.load(sessionId, userId);
+    if (session.retention_mode === 'ephemeral') {
+      return { questions: [], note: '비기억 세션은 기록을 남기지 않습니다.' };
+    }
+    const { rows } = await this.db.query<{
+      stage: string;
+      question_type: string;
+      reason: Buffer;
+      policy_rule: string;
+      model_id: string;
+      memory_used: string[];
+    }>(
+      `SELECT stage, question_type, reason_enc AS reason, policy_rule, model_id, memory_used
+         FROM question_events WHERE session_id = $1 ORDER BY created_at`,
+      [sessionId],
+    );
+    return {
+      questions: rows.map((r) => ({
+        stage: r.stage,
+        question_type: r.question_type,
+        why: r.reason.toString('utf8'),
+        policy_rule: r.policy_rule,
+        model_id: r.model_id,
+        memory_used: r.memory_used,
+      })),
+    };
+  }
+
+  private async load(sessionId: string, userId: string) {
+    const { rows } = await this.db.query<{
+      id: string;
+      mode: SessionMode;
+      retention_mode: 'standard' | 'ephemeral';
+      fsm_state: string;
+      ended_at: Date | null;
+    }>(
+      `SELECT id, mode, retention_mode, fsm_state, ended_at
+         FROM conversation_sessions WHERE id = $1 AND user_id = $2`,
+      [sessionId, userId],
+    );
+    if (rows.length === 0) throw new ApiError('NOT_FOUND', '세션을 찾을 수 없습니다.');
+    return rows[0];
+  }
+
+  /** 이미 던진 질문들. 중복 질문 검증에 쓰인다. */
+  private async askedQuestions(sessionId: string, retentionMode: string): Promise<string[]> {
+    if (retentionMode === 'ephemeral') {
+      const buffered = await this.ephemeral.read(sessionId);
+      return buffered.filter((m) => m.sender === 'ethos').map((m) => m.content);
+    }
+    const { rows } = await this.db.query<{ content_enc: Buffer }>(
+      `SELECT content_enc FROM messages WHERE session_id = $1 AND sender = 'ethos' ORDER BY seq`,
+      [sessionId],
+    );
+    return rows.map((r) => r.content_enc.toString('utf8'));
+  }
+
+  /**
+   * 질문 이벤트 기록. 설명 패널과 질문 품질 KPI의 원천이다.
+   * 비기억 세션은 기록하지 않는다 (API 명세: 비기억 모드면 Redis만).
+   */
+  private async recordQuestionEvent(
+    sessionId: string,
+    retentionMode: string,
+    issued: Extract<Issued, { kind: 'question' }>,
+    memoryUsed: string[] = [],
+  ): Promise<void> {
+    if (retentionMode === 'ephemeral') return;
+    await this.db.query(
+      `INSERT INTO question_events
+         (session_id, stage, question_type, reason_enc, policy_rule, model_id, memory_used)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        sessionId,
+        issued.stage,
+        issued.questionType,
+        Buffer.from(issued.reason, 'utf8'),
+        issued.policyRule,
+        issued.modelId,
+        memoryUsed,
+      ],
+    );
+  }
+
+  private async markLatestQuestionAnswered(
+    sessionId: string,
+    retentionMode: string,
+  ): Promise<void> {
+    if (retentionMode === 'ephemeral') return;
+    await this.db.query(
+      `UPDATE question_events SET answered = true
+        WHERE id = (SELECT id FROM question_events
+                     WHERE session_id = $1 AND answered IS NULL
+                     ORDER BY created_at DESC LIMIT 1)`,
+      [sessionId],
+    );
+  }
+}

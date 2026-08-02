@@ -1,0 +1,229 @@
+/**
+ * 운영 기능 검증.
+ * 핵심 성질은 하나다 — 운영자의 데이터 접근은 조용할 수 없다.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { AdminService } from '../src/admin/admin.service.js';
+import { CommunityService } from '../src/community/community.service.js';
+import { closeAll, community, core, createQuestion, createUser } from './helpers.js';
+
+const admin = new AdminService(core, community);
+const communityService = new CommunityService(community);
+
+let day = 0;
+function nextDate(): string {
+  day += 1;
+  return new Date(Date.UTC(2033, 0, day)).toISOString().slice(0, 10);
+}
+
+/** 신고까지 올라온 답변 하나. */
+async function reportedAnswer() {
+  const questionId = await createQuestion(nextDate());
+  const author = randomUUID();
+  const reporter = randomUUID();
+  const answer = await communityService.writeAnswer({
+    questionId,
+    memberId: author,
+    displayName: '익명',
+    body: '신고 대상이 된 답변입니다',
+    share: true,
+  });
+  await communityService.report(answer.id, reporter, 'harassment', '공격적입니다');
+  return { questionId, answerId: answer.id };
+}
+
+async function operatorUser(role: 'moderator' | 'admin' = 'admin') {
+  const { userId } = await createUser();
+  await core.query(`INSERT INTO operators (user_id, role) VALUES ($1, $2)`, [userId, role]);
+  return userId;
+}
+
+afterAll(closeAll);
+
+describe('모더레이션', () => {
+  it('신고 큐에 열린 신고가 보인다', async () => {
+    const { answerId } = await reportedAnswer();
+
+    const queue = await admin.reportQueue('open');
+
+    expect(queue.some((r) => r.answer_id === answerId)).toBe(true);
+  });
+
+  it('숨김 조치를 하면 피드에서 사라진다', async () => {
+    const operatorId = await operatorUser('moderator');
+    const { questionId, answerId } = await reportedAnswer();
+
+    const result = await admin.moderate(operatorId, answerId, 'hide', '커뮤니티 규칙 위반');
+
+    expect(result.answer_status).toBe('hidden');
+    expect(await communityService.feed(questionId)).toHaveLength(0);
+  });
+
+  it('복구하면 다시 노출된다', async () => {
+    const operatorId = await operatorUser('moderator');
+    const { questionId, answerId } = await reportedAnswer();
+    await admin.moderate(operatorId, answerId, 'hide');
+
+    await admin.moderate(operatorId, answerId, 'restore', '오탐이었습니다');
+
+    expect(await communityService.feed(questionId)).toHaveLength(1);
+  });
+
+  it('기각하면 답변은 그대로 두고 신고만 닫는다', async () => {
+    const operatorId = await operatorUser('moderator');
+    const { questionId, answerId } = await reportedAnswer();
+
+    await admin.moderate(operatorId, answerId, 'dismiss', '문제없음');
+
+    const { rows } = await community.query<{ status: string }>(
+      'SELECT status FROM answer_reports WHERE answer_id = $1',
+      [answerId],
+    );
+    expect(rows[0].status).toBe('dismissed');
+    // 신고 시 reported로 바뀐 상태는 그대로다. 피드 노출은 published만 대상이므로
+    // 기각 후에도 노출되지 않는다 — 복구는 명시적 restore로만 한다.
+    expect(await communityService.feed(questionId)).toHaveLength(0);
+  });
+
+  it('조치는 이력과 감사 기록을 남긴다', async () => {
+    const operatorId = await operatorUser('moderator');
+    const { answerId } = await reportedAnswer();
+
+    await admin.moderate(operatorId, answerId, 'remove', '스팸');
+
+    const actions = await community.query('SELECT 1 FROM moderation_actions WHERE answer_id = $1', [
+      answerId,
+    ]);
+    const audits = await core.query(
+      `SELECT 1 FROM audit_events WHERE actor_id = $1 AND action = 'moderate_remove'`,
+      [operatorId],
+    );
+    expect(actions.rows).toHaveLength(1);
+    expect(audits.rows).toHaveLength(1);
+  });
+
+  it('없는 답변에는 조치할 수 없다', async () => {
+    const operatorId = await operatorUser('moderator');
+
+    await expect(admin.moderate(operatorId, randomUUID(), 'hide')).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+});
+
+describe('원문 열람', () => {
+  /** 저장된 메시지 하나를 만든다. */
+  async function storedMessage(): Promise<{ messageId: string }> {
+    const { userId, tenantId } = await createUser();
+    const { rows: cases } = await core.query<{ id: string }>(
+      `INSERT INTO decision_cases (tenant_id, created_by, title_enc) VALUES ($1, $2, $3) RETURNING id`,
+      [tenantId, userId, Buffer.from('열람 대상')],
+    );
+    const { rows: sessions } = await core.query<{ id: string }>(
+      `INSERT INTO conversation_sessions (case_id, tenant_id, user_id, mode, retention_mode, fsm_state)
+       VALUES ($1, $2, $3, 'deep', 'standard', '{}') RETURNING id`,
+      [cases[0].id, tenantId, userId],
+    );
+    const { rows } = await core.query<{ id: string }>(
+      `INSERT INTO messages (session_id, sender, content_enc, seq)
+       VALUES ($1, 'user', $2, 1) RETURNING id`,
+      [sessions[0].id, Buffer.from('민감한 가족 이야기')],
+    );
+    return { messageId: rows[0].id };
+  }
+
+  it('사유와 함께 열람하면 내용이 나오고 감사 기록이 남는다', async () => {
+    const operatorId = await operatorUser('admin');
+    const { messageId } = await storedMessage();
+
+    const result = await admin.unlockMessage(
+      operatorId,
+      messageId,
+      '사용자 신고 조사: 자해 위험 신호 확인 필요',
+    );
+
+    expect(result.content).toBe('민감한 가족 이야기');
+    const log = await admin.accessLog('message', messageId);
+    expect(log).toHaveLength(1);
+    expect(log[0].reason).toContain('자해 위험');
+    expect(log[0].operator_id).toBe(operatorId);
+  });
+
+  it('사유가 부실하면 열람할 수 없다', async () => {
+    const operatorId = await operatorUser('admin');
+    const { messageId } = await storedMessage();
+
+    await expect(admin.unlockMessage(operatorId, messageId, '확인')).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+    });
+
+    expect(await admin.accessLog('message', messageId)).toHaveLength(0);
+  });
+
+  it('감사 기록은 운영자도 지울 수 없다', async () => {
+    const operatorId = await operatorUser('admin');
+    const { messageId } = await storedMessage();
+    await admin.unlockMessage(operatorId, messageId, '조사 목적으로 원문 확인이 필요합니다');
+
+    const denied = await core
+      .tx(async (client) => {
+        await client.query('SET LOCAL ROLE ethos_app');
+        await client.query(`DELETE FROM audit_events WHERE actor_id = $1`, [operatorId]);
+        return 'allowed';
+      })
+      .catch((err: Error) => err.message);
+
+    expect(denied).toMatch(/permission denied/i);
+  });
+});
+
+describe('품질 대시보드', () => {
+  it('질문 수·응답률·폴백률을 집계한다', async () => {
+    const metrics = await admin.qualityMetrics(365);
+
+    expect(metrics.questions_asked).toBeGreaterThan(0);
+    expect(metrics.fallback_rate).toBeGreaterThanOrEqual(0);
+    expect(metrics.fallback_rate).toBeLessThanOrEqual(1);
+    expect(Array.isArray(metrics.by_stage)).toBe(true);
+  });
+
+  it('안전 이벤트를 등급별로 센다', async () => {
+    const metrics = await admin.qualityMetrics(365);
+    expect(Array.isArray(metrics.safety_events)).toBe(true);
+  });
+});
+
+describe('운영자 권한', () => {
+  it('권한을 부여하고 회수할 수 있다', async () => {
+    const adminId = await operatorUser('admin');
+    const { userId } = await createUser();
+
+    await admin.grantOperator(adminId, userId, 'moderator');
+    const granted = await core.query(
+      'SELECT 1 FROM operators WHERE user_id = $1 AND revoked_at IS NULL',
+      [userId],
+    );
+    expect(granted.rows).toHaveLength(1);
+
+    await admin.revokeOperator(adminId, userId);
+    const revoked = await core.query(
+      'SELECT 1 FROM operators WHERE user_id = $1 AND revoked_at IS NULL',
+      [userId],
+    );
+    expect(revoked.rows).toHaveLength(0);
+  });
+
+  it('권한 변경도 감사 기록에 남는다', async () => {
+    const adminId = await operatorUser('admin');
+    const { userId } = await createUser();
+
+    await admin.grantOperator(adminId, userId, 'moderator');
+
+    const { rows } = await core.query(
+      `SELECT 1 FROM audit_events WHERE actor_id = $1 AND action = 'grant_operator' AND object_id = $2`,
+      [adminId, userId],
+    );
+    expect(rows).toHaveLength(1);
+  });
+});

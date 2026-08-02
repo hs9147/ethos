@@ -1,0 +1,182 @@
+/**
+ * 세션과 비기억 경로 검증. ADR-0006과 "크레딧 소비 지점은 세션 시작 하나" 계약을 확인한다.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { CreditService } from '../src/credits/credit.service.js';
+import { DecisionService } from '../src/decisions/decision.service.js';
+import { EphemeralBuffer } from '../src/decisions/ephemeral.buffer.js';
+import { SessionService } from '../src/decisions/session.service.js';
+import { QuestionService } from '../src/questions/question.service.js';
+import { MemoryService } from '../src/memory/memory.service.js';
+import { closeAll, core, createOrder, createUser } from './helpers.js';
+
+const credits = new CreditService(core);
+const decisions = new DecisionService(core);
+const buffer = new EphemeralBuffer();
+const sessions = new SessionService(core, credits, buffer, new QuestionService(), new MemoryService(core));
+
+async function fundedUser(amount = 10) {
+  const { userId, tenantId } = await createUser();
+  const orderId = await createOrder(userId);
+  await credits.recordPurchase(userId, orderId, amount, `buy-${randomUUID()}`);
+  return { userId, tenantId };
+}
+
+afterAll(closeAll);
+
+describe('결정 세션', () => {
+  it('깊은 결정 세션을 시작하면 5크레딧이 차감된다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '동생에게 대표를 넘길지');
+
+    const started = await sessions.start(userId, decision.id, 'deep', `s-${randomUUID()}`);
+
+    expect(started.credits_consumed).toBe(5);
+    expect(started.wallet_balance).toBe(5);
+    expect(started.fsm_state).toBe('safety_check');
+  });
+
+  it('크레딧이 모자라면 세션이 생성되지 않는다', async () => {
+    const { userId, tenantId } = await fundedUser(3);
+    const decision = await decisions.create(userId, tenantId, '가격 인상 여부');
+
+    await expect(
+      sessions.start(userId, decision.id, 'deep', `s-${randomUUID()}`),
+    ).rejects.toMatchObject({ code: 'INSUFFICIENT_CREDITS' });
+
+    const { rows } = await core.query('SELECT 1 FROM conversation_sessions WHERE user_id = $1', [
+      userId,
+    ]);
+    expect(rows).toHaveLength(0);
+    expect(await credits.getBalance(userId)).toBe(3);
+  });
+
+  it('안전 게이트로 중단되면 차감분이 환원된다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '건강과 사업 우선순위');
+    const started = await sessions.start(userId, decision.id, 'deep', `s-${randomUUID()}`);
+    expect(started.wallet_balance).toBe(5);
+
+    const halted = await sessions.haltForSafety(
+      started.session_id,
+      userId,
+      'self_harm',
+      'halt_and_refer',
+    );
+
+    expect(halted.refunded_balance).toBe(10);
+    const { rows } = await core.query<{ end_reason: string }>(
+      'SELECT end_reason FROM conversation_sessions WHERE id = $1',
+      [started.session_id],
+    );
+    expect(rows[0].end_reason).toBe('safety_halt');
+  });
+
+  it('제한 모드는 환원 대상이 아니다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '투자 유치 검토');
+    const started = await sessions.start(userId, decision.id, 'deep', `s-${randomUUID()}`);
+
+    const limited = await sessions.haltForSafety(started.session_id, userId, 'legal', 'limit_mode');
+
+    expect(limited.refunded_balance).toBe(5);
+  });
+});
+
+describe('비기억 모드 (ADR-0006)', () => {
+  it('일반 세션의 대화는 DB에 남는다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '채용 결정', 'standard');
+    const started = await sessions.start(userId, decision.id, 'quick', `s-${randomUUID()}`);
+
+    await sessions.appendMessage(started.session_id, 'user', '지금 뽑아야 할지 모르겠습니다.');
+
+    const { rows } = await core.query('SELECT 1 FROM messages WHERE session_id = $1', [
+      started.session_id,
+    ]);
+    expect(rows).toHaveLength(1);
+  });
+
+  it('비기억 세션의 원문은 DB에 저장되지 않고 버퍼에만 있다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '민감한 가족 문제', 'ephemeral');
+    const started = await sessions.start(userId, decision.id, 'quick', `s-${randomUUID()}`);
+
+    await sessions.appendMessage(started.session_id, 'user', '가족 갈등에 대한 이야기');
+
+    const { rows } = await core.query('SELECT 1 FROM messages WHERE session_id = $1', [
+      started.session_id,
+    ]);
+    expect(rows).toHaveLength(0);
+    expect(await sessions.transcript(started.session_id)).toHaveLength(1);
+  });
+
+  it('세션 종료 시 버퍼가 즉시 비워진다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '일시적 고민', 'ephemeral');
+    const started = await sessions.start(userId, decision.id, 'quick', `s-${randomUUID()}`);
+    await sessions.appendMessage(started.session_id, 'user', '사라져야 할 내용');
+
+    const ended = await sessions.end(started.session_id);
+
+    expect(ended.ephemeral_purged).toBe(true);
+    expect(await sessions.transcript(started.session_id)).toHaveLength(0);
+  });
+
+  it('애플리케이션이 우회해도 DB 트리거가 비기억 원문 저장을 거부한다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '우회 시도', 'ephemeral');
+    const started = await sessions.start(userId, decision.id, 'quick', `s-${randomUUID()}`);
+
+    await expect(
+      core.query(
+        `INSERT INTO messages (session_id, sender, content_enc, seq) VALUES ($1, 'user', $2, 1)`,
+        [started.session_id, Buffer.from('직접 삽입 시도')],
+      ),
+    ).rejects.toThrow(/ephemeral session messages must not be persisted/);
+  });
+
+  it('TTL이 지난 버퍼는 sweep으로 사라진다', async () => {
+    const shortLived = new EphemeralBuffer(50);
+    await shortLived.append('session-x', 'user', '곧 사라질 내용');
+    expect(await shortLived.read('session-x')).toHaveLength(1);
+
+    await new Promise((resolve) => setTimeout(resolve, 80));
+
+    expect(shortLived.sweep()).toBe(1);
+    expect(await shortLived.read('session-x')).toHaveLength(0);
+  });
+});
+
+describe('회고', () => {
+  it('회고는 크레딧을 소비하지 않고 카드 스냅샷과 비교된다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '90일 권한 위임');
+    await sessions.start(userId, decision.id, 'deep', `s-${randomUUID()}`);
+    const balanceAfterStart = await credits.getBalance(userId);
+
+    const card = await decisions.commit(decision.id, userId, {
+      statement: '90일 제한 권한 위임 실험을 진행한다',
+      payload: { principles: ['가족 신뢰'] },
+      reviewDate: '2026-11-01',
+    });
+    const review = await decisions.review(decision.id, userId, {
+      wentWell: '권한 범위를 명확히 한 것',
+      differed: '재무 판단 속도',
+      nextCheck: '월별 현금흐름',
+    });
+
+    expect(review.snapshot_compared).toBe(card.card_id);
+    expect(await credits.getBalance(userId)).toBe(balanceAfterStart);
+  });
+
+  it('확정된 카드가 없으면 회고할 수 없다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '아직 미확정');
+
+    await expect(decisions.review(decision.id, userId, {})).rejects.toMatchObject({
+      code: 'INVALID_STATE',
+    });
+  });
+});

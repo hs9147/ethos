@@ -1,0 +1,138 @@
+/**
+ * 인증 검증. 세션 발급·해소·재인증 게이트와 가입 시 계정 준비를 확인한다.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { AuthService, REAUTH_WINDOW_MS } from '../src/auth/auth.service.js';
+import { DevIdentityProvider } from '../src/auth/identity-provider.js';
+import { closeAll, core } from './helpers.js';
+
+const auth = new AuthService(core);
+const provider = new DevIdentityProvider();
+const email = () => `u-${randomUUID()}@example.com`;
+
+afterAll(closeAll);
+
+describe('로그인과 계정 준비', () => {
+  it('첫 로그인에 계정·개인 테넌트·동의·커뮤니티 매핑이 함께 생긴다', async () => {
+    const { context } = await auth.login(provider, email());
+
+    expect(context.userId).toBeTruthy();
+    expect(context.tenantId).toBeTruthy();
+    expect(context.communityMemberId).toBeTruthy();
+
+    const { rows: consents } = await core.query(
+      `SELECT 1 FROM consents WHERE user_id = $1 AND purpose = 'service' AND revoked_at IS NULL`,
+      [context.userId],
+    );
+    expect(consents).toHaveLength(1);
+
+    const { rows: tenants } = await core.query<{ kind: string }>(
+      `SELECT kind::text FROM tenants WHERE id = $1`,
+      [context.tenantId],
+    );
+    expect(tenants[0].kind).toBe('personal');
+  });
+
+  it('같은 신원으로 다시 로그인해도 계정은 하나다', async () => {
+    const address = email();
+    const first = await auth.login(provider, address);
+    const second = await auth.login(provider, address);
+
+    expect(second.context.userId).toBe(first.context.userId);
+    expect(second.context.tenantId).toBe(first.context.tenantId);
+    expect(second.token).not.toBe(first.token);
+
+    const { rows } = await core.query('SELECT 1 FROM tenant_members WHERE user_id = $1', [
+      first.context.userId,
+    ]);
+    expect(rows).toHaveLength(1);
+  });
+
+  it('커뮤니티 식별자는 user_id와 다른 값이다 (ADR-0003)', async () => {
+    const { context } = await auth.login(provider, email());
+    expect(context.communityMemberId).not.toBe(context.userId);
+  });
+
+  it('로그인은 감사 로그를 남긴다', async () => {
+    const { context } = await auth.login(provider, email());
+    const { rows } = await core.query(
+      `SELECT 1 FROM audit_events WHERE actor_id = $1 AND action = 'login'`,
+      [context.userId],
+    );
+    expect(rows).toHaveLength(1);
+  });
+});
+
+describe('세션', () => {
+  it('토큰으로 컨텍스트를 되찾는다', async () => {
+    const { token, context } = await auth.login(provider, email());
+
+    const resolved = await auth.resolve(token);
+
+    expect(resolved.userId).toBe(context.userId);
+    expect(resolved.sessionId).toBe(context.sessionId);
+  });
+
+  it('토큰 원문은 저장되지 않는다', async () => {
+    const { token, context } = await auth.login(provider, email());
+
+    const { rows } = await core.query<{ token_hash: string }>(
+      'SELECT token_hash FROM auth_sessions WHERE id = $1',
+      [context.sessionId],
+    );
+    expect(rows[0].token_hash).not.toBe(token);
+    expect(rows[0].token_hash).toHaveLength(64);
+  });
+
+  it('로그아웃한 세션은 통하지 않는다', async () => {
+    const { token } = await auth.login(provider, email());
+    await auth.logout(token);
+
+    await expect(auth.resolve(token)).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+
+  it('만료된 세션은 통하지 않는다', async () => {
+    const { token, context } = await auth.login(provider, email());
+    await core.query(`UPDATE auth_sessions SET expires_at = now() - interval '1 hour' WHERE id = $1`, [
+      context.sessionId,
+    ]);
+
+    await expect(auth.resolve(token)).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+
+  it('알 수 없는 토큰은 거절한다', async () => {
+    await expect(auth.resolve('not-a-real-token')).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+    });
+  });
+});
+
+describe('재인증 게이트', () => {
+  it('방금 로그인한 세션은 민감 작업을 통과한다', async () => {
+    const { context } = await auth.login(provider, email());
+    expect(() => auth.assertFreshAuth(context)).not.toThrow();
+  });
+
+  it('재인증 창이 지나면 REAUTH_REQUIRED', async () => {
+    const { context } = await auth.login(provider, email());
+    const later = new Date(Date.now() + REAUTH_WINDOW_MS + 1000);
+
+    expect(() => auth.assertFreshAuth(context, later)).toThrowError(
+      expect.objectContaining({ code: 'REAUTH_REQUIRED' }),
+    );
+  });
+
+  it('재인증하면 다시 통과한다', async () => {
+    const { token, context } = await auth.login(provider, email());
+    await core.query('UPDATE auth_sessions SET reauth_at = now() - interval \'1 hour\' WHERE id = $1', [
+      context.sessionId,
+    ]);
+    const stale = await auth.resolve(token);
+    expect(() => auth.assertFreshAuth(stale)).toThrow();
+
+    await auth.markReauthenticated(context.sessionId);
+    const fresh = await auth.resolve(token);
+    expect(() => auth.assertFreshAuth(fresh)).not.toThrow();
+  });
+});

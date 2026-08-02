@@ -1,0 +1,92 @@
+/**
+ * ADR-0001: 모듈러 모놀리스. 경계는 모듈로 긋고, 분리가 필요해지면 그때 서비스로 꺼낸다.
+ *
+ * 현재 모듈: Db(공용), Auth, Credits, Decisions, Community.
+ * Safety·Admin은 후속 마일스톤에서 붙는다 (docs/plan/implementation-plan.md).
+ */
+import { Global, Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { CommunityDb, CoreDb } from './db/db.service.js';
+import { AuthService } from './auth/auth.service.js';
+import { AuthController } from './auth/auth.controller.js';
+import { AuthGuard } from './auth/auth.guard.js';
+import { CreditService } from './credits/credit.service.js';
+import { CreditController } from './credits/credit.controller.js';
+import { DecisionService } from './decisions/decision.service.js';
+import { SessionService } from './decisions/session.service.js';
+import { EphemeralBuffer } from './decisions/ephemeral.buffer.js';
+import { DecisionController } from './decisions/decision.controller.js';
+import { SessionController } from './decisions/session.controller.js';
+import { QuestionService } from './questions/question.service.js';
+import { MemoryService } from './memory/memory.service.js';
+import { MemoryController } from './memory/memory.controller.js';
+import { CommunityService } from './community/community.service.js';
+import { CommunityController } from './community/community.controller.js';
+import { createQuestionGenerator } from './llm/llm.module.js';
+import { ReminderService } from './decisions/reminder.service.js';
+import { ExportService } from './privacy/export.service.js';
+import { DeletionService } from './privacy/deletion.service.js';
+import { PrivacyController } from './privacy/privacy.controller.js';
+import { AdminService } from './admin/admin.service.js';
+import { AdminController } from './admin/admin.controller.js';
+import { OperatorGuard } from './admin/operator.guard.js';
+
+@Global()
+@Module({
+  providers: [CoreDb, CommunityDb],
+  exports: [CoreDb, CommunityDb],
+})
+export class DbModule {}
+
+@Module({
+  imports: [DbModule],
+  controllers: [
+    AuthController,
+    CreditController,
+    DecisionController,
+    SessionController,
+    MemoryController,
+    CommunityController,
+    PrivacyController,
+    AdminController,
+  ],
+  providers: [
+    AuthService,
+    CreditService,
+    DecisionService,
+    QuestionService,
+    MemoryService,
+    // 질문 생성기는 환경에 따라 붙거나 빠진다. 없으면 검수된 폴백 질문만 나온다.
+    {
+      provide: SessionService,
+      inject: [CoreDb, CreditService, EphemeralBuffer, QuestionService, MemoryService],
+      useFactory: (
+        db: CoreDb,
+        credits: CreditService,
+        ephemeral: EphemeralBuffer,
+        questions: QuestionService,
+        memories: MemoryService,
+      ) =>
+        new SessionService(
+          db,
+          credits,
+          ephemeral,
+          questions,
+          memories,
+          undefined,
+          createQuestionGenerator(),
+        ),
+    },
+    EphemeralBuffer,
+    CommunityService,
+    ReminderService,
+    ExportService,
+    DeletionService,
+    AdminService,
+    OperatorGuard,
+    // 인증이 기본이고 @Public()이 예외다. 가드를 전역으로 두어
+    // 새 엔드포인트가 실수로 열린 채 추가되지 않게 한다.
+    { provide: APP_GUARD, useClass: AuthGuard },
+  ],
+})
+export class AppModule {}
