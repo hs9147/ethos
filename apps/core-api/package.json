@@ -8,7 +8,8 @@
     "start": "tsx src/main.ts",
     "batch": "tsx src/batch/main.ts",
     "build": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "seed": "tsx src/batch/seed.ts"
   },
   "dependencies": {
     "@ethos/db": "workspace:*",
