@@ -7,6 +7,7 @@
 
 | 문서 | 내용 |
 |---|---|
+| [실행 방법](docs/getting-started.md) | 설치·기동·제품 흐름 따라가기 |
 | [기획](docs/ethos-proposal.md) | 제품 전략, 크레딧 수익 모델, 오늘의 질문, KPI |
 | [아키텍처](docs/ethos-architecture.md) | 시스템 구조와 핵심 구조 결정 |
 | [데이터 모델](docs/ethos-data-model.md) | DDL 수준 스키마와 불변식 |
@@ -27,18 +28,21 @@ AI 서비스(Python FastAPI)는 M3에서 추가된다 (ADR-0001).
 
 ## 시작하기
 
-로컬 환경 세팅은 [runbook/environments.md](docs/runbook/environments.md)를 따른다. 요약:
+전체 절차와 제품 흐름 따라가기는 **[실행 방법](docs/getting-started.md)** 참조. 요약:
 
 ```bash
 pnpm install
 export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
 export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
 pnpm db:migrate                       # 소유자 권한
+
 export CORE_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_core"
 export COMMUNITY_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_community"
-pnpm --filter @ethos/core-api test    # 실제 PostgreSQL에 붙는다
+pnpm --filter @ethos/core-api seed    # 오늘의 질문 + 계정 + 크레딧 (개발용)
 pnpm --filter @ethos/core-api dev
 ```
+
+LLM API 키는 필요 없다 — 질문 생성기는 목업 어댑터로 동작한다.
 
 ## 현재 구현된 것
 
