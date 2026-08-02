@@ -18,6 +18,8 @@ import { EphemeralBuffer } from './decisions/ephemeral.buffer.js';
 import { DecisionController } from './decisions/decision.controller.js';
 import { SessionController } from './decisions/session.controller.js';
 import { QuestionService } from './questions/question.service.js';
+import { MemoryService } from './memory/memory.service.js';
+import { MemoryController } from './memory/memory.controller.js';
 import { CommunityService } from './community/community.service.js';
 import { CommunityController } from './community/community.controller.js';
 
@@ -35,6 +37,7 @@ export class DbModule {}
     CreditController,
     DecisionController,
     SessionController,
+    MemoryController,
     CommunityController,
   ],
   providers: [
@@ -43,6 +46,7 @@ export class DbModule {}
     DecisionService,
     SessionService,
     QuestionService,
+    MemoryService,
     EphemeralBuffer,
     CommunityService,
     // 인증이 기본이고 @Public()이 예외다. 가드를 전역으로 두어

@@ -9,6 +9,7 @@ import { DecisionService } from '../src/decisions/decision.service.js';
 import { EphemeralBuffer } from '../src/decisions/ephemeral.buffer.js';
 import { SessionService } from '../src/decisions/session.service.js';
 import { QuestionService } from '../src/questions/question.service.js';
+import { MemoryService } from '../src/memory/memory.service.js';
 import { RuleSafetyClassifier } from '../src/safety/safety.classifier.js';
 import { closeAll, core, createOrder, createUser } from './helpers.js';
 
@@ -19,6 +20,7 @@ const sessions = new SessionService(
   credits,
   new EphemeralBuffer(),
   new QuestionService(),
+  new MemoryService(core),
   new RuleSafetyClassifier(),
 );
 
@@ -223,5 +225,49 @@ describe('설명 패널', () => {
     expect(result.issued.kind).toBe('question');
     // 첫 질문 · 사용자 답변 · 다음 질문
     expect(await sessions.transcript(sessionId)).toHaveLength(3);
+  });
+});
+
+describe('기억 연동', () => {
+  it('승인된 기억은 질문 생성에 쓰이고 사용 이력이 남는다', async () => {
+    const memories = new MemoryService(core);
+    const { userId, sessionId } = await startSession();
+    const summary = '가족 관계를 보존하되 역할 책임은 분명히 한다';
+    const candidate = await memories.propose(userId, {
+      kind: 'principle',
+      summary,
+      source: 'user_input',
+    });
+    await memories.approve(userId, candidate.id);
+    await sessions.openingQuestion(sessionId, userId);
+
+    await sessions.answer(sessionId, userId, summary);
+
+    const { rows } = await core.query<{ memory_used: string[] }>(
+      `SELECT memory_used FROM question_events
+        WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1`,
+      [sessionId],
+    );
+    expect(rows[0].memory_used).toContain(candidate.id);
+
+    const [item] = await memories.list(userId, 'approved');
+    expect(item.used_count).toBe(1);
+  });
+
+  it('승인되지 않은 기억은 대화에서 쓰이지 않는다', async () => {
+    const memories = new MemoryService(core);
+    const { userId, sessionId } = await startSession();
+    const summary = '아직 승인하지 않은 추론 후보입니다';
+    await memories.propose(userId, { kind: 'inference', summary, source: 'inference' });
+    await sessions.openingQuestion(sessionId, userId);
+
+    await sessions.answer(sessionId, userId, summary);
+
+    const { rows } = await core.query<{ memory_used: string[] }>(
+      `SELECT memory_used FROM question_events
+        WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1`,
+      [sessionId],
+    );
+    expect(rows[0].memory_used).toHaveLength(0);
   });
 });

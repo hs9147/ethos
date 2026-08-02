@@ -266,8 +266,10 @@ CREATE TABLE memory_embeddings (
 );
 CREATE INDEX memory_embeddings_idx ON memory_embeddings
   USING hnsw (embedding vector_cosine_ops);
--- 검색은 SECURITY DEFINER 함수 search_memories(p_user uuid, p_query vector, p_limit int)로만 수행.
--- 함수 내부에서 user_id·status='approved'·deleted_at IS NULL 필터를 강제한다.
+-- 검색은 SECURITY DEFINER 함수로만 수행한다. 애플리케이션은 이 테이블을 직접 조회하지 않는다.
+--   search_memories(p_user uuid, p_query vector, p_scopes text[], p_limit int)
+-- 함수 내부에서 user_id · status='approved' · deleted_at IS NULL · 유효기간 · 적용 범위를
+-- 모두 강제한다. 범위 필터가 함수 안에 있는 이유: 바깥에서 거르면 LIMIT에 잘려 나간다 (0009).
 
 CREATE TABLE graph_edges (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),

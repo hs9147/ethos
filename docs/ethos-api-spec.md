@@ -186,8 +186,9 @@
 
 | 메서드·경로 | 동작 |
 |---|---|
-| `GET /v1/memories?status=approved&kind=principle` | 목록 (출처·작성일·적용 범위·신뢰도·사용 이력 포함) |
-| `POST /v1/memories/{id}/approve` | 후보 승인. body `{ "scope": "family_business" }` |
+| `GET /v1/memories?status=approved` | 목록 (출처·작성일·적용 범위·신뢰도·사용 이력 포함) |
+| `POST /v1/memories` | 사용자가 직접 원칙을 기록. 후보로 들어간다 |
+| `POST /v1/memories/{id}/approve` | 후보 승인. body `{ "scope": "family_business" }`. 임베딩은 이때 생성된다 |
 | `POST /v1/memories/{id}/reject` | 후보 거절 (즉시 파기 대기) |
 | `PATCH /v1/memories/{id}` | 요약문·적용 범위 수정 (재임베딩 트리거) |
 | `DELETE /v1/memories/{id}` | 삭제. 임베딩 CASCADE, 감사 기록 |

@@ -8,12 +8,13 @@ import { DecisionService } from '../src/decisions/decision.service.js';
 import { EphemeralBuffer } from '../src/decisions/ephemeral.buffer.js';
 import { SessionService } from '../src/decisions/session.service.js';
 import { QuestionService } from '../src/questions/question.service.js';
+import { MemoryService } from '../src/memory/memory.service.js';
 import { closeAll, core, createOrder, createUser } from './helpers.js';
 
 const credits = new CreditService(core);
 const decisions = new DecisionService(core);
 const buffer = new EphemeralBuffer();
-const sessions = new SessionService(core, credits, buffer, new QuestionService());
+const sessions = new SessionService(core, credits, buffer, new QuestionService(), new MemoryService(core));
 
 async function fundedUser(amount = 10) {
   const { userId, tenantId } = await createUser();

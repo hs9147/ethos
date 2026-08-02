@@ -16,6 +16,7 @@ import { CreditService, SESSION_COST, type SessionMode } from '../credits/credit
 import { QuestionService, type Issued, type QuestionGenerator } from '../questions/question.service.js';
 import { deserialize, halt, serialize, type FsmState } from '../questions/fsm.js';
 import { RuleSafetyClassifier, type SafetyClassifier } from '../safety/safety.classifier.js';
+import { MemoryService } from '../memory/memory.service.js';
 import { EphemeralBuffer } from './ephemeral.buffer.js';
 
 /** FSM의 시작 단계. 안전 확인이 언제나 첫 관문이다 (ADR-0004). */
@@ -43,6 +44,7 @@ export class SessionService {
     @Inject(CreditService) private readonly credits: CreditService,
     @Inject(EphemeralBuffer) private readonly ephemeral: EphemeralBuffer,
     @Inject(QuestionService) private readonly questions: QuestionService,
+    @Inject(MemoryService) private readonly memories: MemoryService,
     private readonly safety: SafetyClassifier = new RuleSafetyClassifier(),
     /** LLM 어댑터는 M3-02에서 주입된다. 없으면 폴백 질문으로 대화가 굴러간다. */
     private readonly generator?: QuestionGenerator,
@@ -137,15 +139,27 @@ export class SessionService {
 
     const asked = await this.askedQuestions(sessionId, session.retention_mode);
     const state = deserialize(session.fsm_state, session.mode);
+    // 승인된 기억만 돌아온다. 미승인 후보는 함수가 걸러낸다 (ADR-0005).
+    const recalled = await this.memories.recall(userId, text, { limit: 3 });
     const { issued, state: nextState } = await this.questions.issue(
       state,
-      { askedTexts: asked, recentAnswers: [text] },
+      {
+        askedTexts: asked,
+        recentAnswers: [text],
+        memorySummaries: recalled.map((m) => m.summary),
+      },
       this.generator,
     );
 
     if (issued.kind === 'question') {
       await this.appendMessage(sessionId, 'ethos', issued.text);
-      await this.recordQuestionEvent(sessionId, session.retention_mode, issued);
+      await this.recordQuestionEvent(
+        sessionId,
+        session.retention_mode,
+        issued,
+        recalled.map((m) => m.id),
+      );
+      await this.memories.markUsed(recalled.map((m) => m.id));
     }
 
     await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
@@ -360,6 +374,7 @@ export class SessionService {
     sessionId: string,
     retentionMode: string,
     issued: Extract<Issued, { kind: 'question' }>,
+    memoryUsed: string[] = [],
   ): Promise<void> {
     if (retentionMode === 'ephemeral') return;
     await this.db.query(
@@ -373,7 +388,7 @@ export class SessionService {
         Buffer.from(issued.reason, 'utf8'),
         issued.policyRule,
         issued.modelId,
-        [],
+        memoryUsed,
       ],
     );
   }
