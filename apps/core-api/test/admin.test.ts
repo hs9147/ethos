@@ -179,7 +179,28 @@ describe('원문 열람', () => {
 });
 
 describe('품질 대시보드', () => {
+  /** 집계 대상을 이 파일 안에서 만든다. 다른 파일이 남긴 데이터에 기대면 실행 순서에 흔들린다. */
+  async function askedQuestion(): Promise<void> {
+    const { userId, tenantId } = await createUser();
+    const { rows: cases } = await core.query<{ id: string }>(
+      `INSERT INTO decision_cases (tenant_id, created_by, title_enc) VALUES ($1, $2, $3) RETURNING id`,
+      [tenantId, userId, Buffer.from('집계 대상')],
+    );
+    const { rows: sessions } = await core.query<{ id: string }>(
+      `INSERT INTO conversation_sessions (case_id, tenant_id, user_id, mode, retention_mode, fsm_state)
+       VALUES ($1, $2, $3, 'deep', 'standard', '{}') RETURNING id`,
+      [cases[0].id, tenantId, userId],
+    );
+    await core.query(
+      `INSERT INTO question_events (session_id, stage, question_type, reason_enc, policy_rule, model_id, answered)
+       VALUES ($1, 'framing', 'clarifying', $2, 'stage_order', 'mock', true)`,
+      [sessions[0].id, Buffer.from('집계 확인용')],
+    );
+  }
+
   it('질문 수·응답률·폴백률을 집계한다', async () => {
+    await askedQuestion();
+
     const metrics = await admin.qualityMetrics(365);
 
     expect(metrics.questions_asked).toBeGreaterThan(0);
@@ -225,5 +246,125 @@ describe('운영자 권한', () => {
       [adminId, userId],
     );
     expect(rows).toHaveLength(1);
+  });
+});
+
+/**
+ * 오늘의 질문 큐.
+ *
+ * 이 기능의 요점은 발행 자체가 아니라 **비어 있음을 알아채는 것**이다.
+ * 큐가 비면 무료 기능 전체가 조용히 멈추고, 알림 채널이 없는 지금은
+ * 아무도 그 사실을 모른다.
+ */
+describe('오늘의 질문 큐', () => {
+  /** 다른 테스트의 2033년 질문이 조회 구간에 들어오지 않도록 현재 구간만 비운다. */
+  async function clearQueue() {
+    await community.query(
+      `DELETE FROM daily_questions
+        WHERE publish_date BETWEEN current_date AND current_date + interval '30 days'`,
+    );
+  }
+
+  function offsetDate(days: number): string {
+    const d = new Date();
+    d.setUTCDate(d.getUTCDate() + days);
+    return d.toISOString().slice(0, 10);
+  }
+
+  it('큐가 비어 있으면 depth 0이고 오늘이 빈 날로 나온다', async () => {
+    await clearQueue();
+
+    const queue = await admin.questionQueue(7);
+
+    expect(queue.depth).toBe(0);
+    expect(queue.first_gap).toBe(offsetDate(0));
+  });
+
+  it('연속으로 채워진 날만 depth로 센다', async () => {
+    await clearQueue();
+    const operator = await operatorUser('moderator');
+    for (const offset of [0, 1, 3]) {
+      await admin.scheduleQuestion(operator, {
+        question: `${offset}일 뒤 질문입니다`,
+        questionType: 'identity',
+        publishDate: offsetDate(offset),
+      });
+    }
+
+    const queue = await admin.questionQueue(7);
+
+    // 3일 뒤가 채워져 있어도 2일 뒤가 비면 거기서 멈춘다.
+    expect(queue.depth).toBe(2);
+    expect(queue.first_gap).toBe(offsetDate(2));
+    expect(queue.questions).toHaveLength(3);
+  });
+
+  it('같은 날짜에 두 번 예약할 수 없다', async () => {
+    await clearQueue();
+    const operator = await operatorUser('moderator');
+    const date = offsetDate(5);
+    await admin.scheduleQuestion(operator, {
+      question: '먼저 예약된 질문입니다',
+      questionType: 'identity',
+      publishDate: date,
+    });
+
+    await expect(
+      admin.scheduleQuestion(operator, {
+        question: '나중에 예약하려는 질문입니다',
+        questionType: 'tradeoff',
+        publishDate: date,
+      }),
+    ).rejects.toMatchObject({ code: 'ALREADY_EXISTS' });
+  });
+
+  it('지난 날짜에는 예약할 수 없다', async () => {
+    const operator = await operatorUser('moderator');
+
+    await expect(
+      admin.scheduleQuestion(operator, {
+        question: '어제로 보내려는 질문입니다',
+        questionType: 'identity',
+        publishDate: offsetDate(-1),
+      }),
+    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+  });
+
+  it('발행 예약도 감사 기록에 남는다', async () => {
+    await clearQueue();
+    const operator = await operatorUser('moderator');
+
+    const scheduled = await admin.scheduleQuestion(operator, {
+      question: '감사 기록을 확인할 질문입니다',
+      questionType: 'identity',
+      publishDate: offsetDate(6),
+    });
+
+    const { rows } = await core.query(
+      `SELECT 1 FROM audit_events
+        WHERE actor_id = $1 AND action = 'schedule_question' AND object_id = $2`,
+      [operator, scheduled.id],
+    );
+    expect(rows).toHaveLength(1);
+  });
+
+  it('아직 발행되지 않은 질문만 취소할 수 있다', async () => {
+    await clearQueue();
+    const operator = await operatorUser('moderator');
+    const future = await admin.scheduleQuestion(operator, {
+      question: '내일 나갈 예정인 질문입니다',
+      questionType: 'identity',
+      publishDate: offsetDate(1),
+    });
+    const today = await admin.scheduleQuestion(operator, {
+      question: '오늘 이미 나간 질문입니다',
+      questionType: 'identity',
+      publishDate: offsetDate(0),
+    });
+
+    await admin.unscheduleQuestion(operator, future.id);
+    await expect(admin.unscheduleQuestion(operator, today.id)).rejects.toMatchObject({
+      code: 'INVALID_STATE',
+    });
   });
 });

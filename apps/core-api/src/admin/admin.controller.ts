@@ -18,6 +18,12 @@ const moderateSchema = z.object({
 
 const unlockSchema = z.object({ reason: z.string().min(10).max(500) });
 
+const scheduleQuestionSchema = z.object({
+  question: z.string().min(5).max(300),
+  question_type: z.string().regex(/^[a-z_]{2,40}$/),
+  publish_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
 const grantSchema = z.object({
   user_id: z.string().uuid(),
   role: z.enum(['moderator', 'admin']),
@@ -43,6 +49,31 @@ export class AdminController {
   ) {
     const parsed = parse(moderateSchema, body);
     return this.admin.moderate(op.userId, answerId, parsed.action, parsed.note, parsed.report_id);
+  }
+
+  /** 오늘의 질문 큐. `depth`가 0이면 오늘 무료 기능이 멈춰 있다는 뜻이다. */
+  @Get('community/questions')
+  @RequireOperator('moderator')
+  async questionQueue(@Query('days') days?: string) {
+    return this.admin.questionQueue(Number(days) || 14);
+  }
+
+  @Post('community/questions')
+  @RequireOperator('moderator')
+  async scheduleQuestion(@Operator() op: OperatorContext, @Body() body: unknown) {
+    const parsed = parse(scheduleQuestionSchema, body);
+    return this.admin.scheduleQuestion(op.userId, {
+      question: parsed.question,
+      questionType: parsed.question_type,
+      publishDate: parsed.publish_date,
+    });
+  }
+
+  @Post('community/questions/:id/cancel')
+  @RequireOperator('moderator')
+  async unscheduleQuestion(@Operator() op: OperatorContext, @Param('id') id: string) {
+    await this.admin.unscheduleQuestion(op.userId, id);
+    return { status: 'cancelled' };
   }
 
   @Get('quality/questions')

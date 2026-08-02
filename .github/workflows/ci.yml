@@ -92,8 +92,15 @@ jobs:
           echo "일반 조회는 정상"
 
       # 배치는 멱등해야 한다. 두 번 돌려 같은 결과가 나오는지 본다.
+      # check-question-queue는 큐가 비면 실패하는 것이 목적이므로,
+      # 운영과 같은 조건이 되도록 며칠치를 먼저 채운다.
       - name: 배치 멱등성
         run: |
+          psql "$COMMUNITY_DATABASE_URL" -qc "
+            INSERT INTO daily_questions (question, question_type, publish_date)
+            SELECT 'CI 확인용 질문', 'identity', d::date
+              FROM generate_series(current_date, current_date + interval '3 days', '1 day') d
+            ON CONFLICT (publish_date) DO NOTHING"
           pnpm --filter @ethos/core-api batch
           pnpm --filter @ethos/core-api batch
 

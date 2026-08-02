@@ -70,21 +70,25 @@ SELECT reason, count(*), min(created_at) AS oldest
 
 무료 루프 전체가 여기에 달려 있다. 질문이 없으면 오늘 서비스의 무료 기능이 없는 것과 같다.
 
+`check-question-queue` 잡이 오늘·내일이 비면 실패하므로 1번에서 이미 걸린다. 다만
+**`depth`가 7 미만이면 그날 채운다** — 실패로 알게 되는 시점은 이미 늦다.
+
 ```bash
-curl -sf https://<host>/v1/community/today | head -c 200
+curl -sf -H "<운영자 세션>" https://<host>/v1/admin/community/questions?days=14 \
+  | jq '{depth, first_gap}'
 ```
 
-```sql
--- 앞으로 며칠치가 남았는가. 7일 미만이면 채운다.
-SELECT count(*) FROM daily_questions WHERE publish_date >= current_date;
+`depth`는 오늘부터 **연속으로** 채워진 날 수다. 총 개수가 아니다 — 중간에 하루가 비면
+뒤가 아무리 차 있어도 그날은 멈춘다.
+
+```bash
+curl -sf -X POST -H "<운영자 세션>" -H 'content-type: application/json' \
+  -d '{"question":"<질문>","question_type":"identity","publish_date":"<YYYY-MM-DD>"}' \
+  https://<host>/v1/admin/community/questions
 ```
 
-**현재 질문 발행은 SQL로만 가능하다** (아래 "지금 확인할 수 없는 것" 참조).
-
-```sql
-INSERT INTO daily_questions (question, question_type, publish_date)
-VALUES ('<질문>', '<유형>', '<YYYY-MM-DD>');
-```
+발행 전 질문은 `POST /v1/admin/community/questions/{id}/cancel`로 취소한다. 이미 나간
+질문은 취소할 수 없다 — 답변이 달려 있다.
 
 ### 6. 내보내기가 밀리지 않았는가
 
@@ -155,7 +159,7 @@ curl -sf -H "<운영자 세션>" https://<host>/v1/admin/quality/questions?days=
 | 항목 | 현재 상태 |
 |---|---|
 | 알림 도달 | `LogNotifier`가 발송 사실만 기록한다. 리마인드·만료 고지가 사용자에게 닿지 않는다 |
-| 오늘의 질문 발행 | 운영 도구가 없다. 큐레이션과 발행이 SQL 수작업이고, 큐가 비면 무료 기능이 멈춘다 |
+| 질문 큐레이션 | 발행 API는 있으나 질문을 **고르는** 일은 사람 몫이다. 무엇이 좋은 질문인지 판단할 지표가 아직 없다 |
 | 속도 제한 현황 | 카운터가 인메모리다. 인스턴스별로 갈라져 있어 전체 429 발생량을 집계할 수 없다 |
 | 오류율·지연 | APM·로그 수집이 없다. 배포 후 확인은 수동 curl에 의존한다 |
 | 결제 이상 | PG 연동 전이라 승인·취소 대사 대상이 없다 |

@@ -323,6 +323,9 @@ body `{ "reason": "pii", "detail": "..." }`. 동일 신고자 중복은 멱등 �
 | `GET /v1/admin/quality/questions` | 질문 유용성 평점·폴백률·단계별 응답률 |
 | `GET /v1/admin/metrics?days=30` | KPI 집계와 킬 크라이테리아 판정. 모든 비율이 분자·분모를 함께 담고, 분모가 0이면 값은 `null`이다 |
 | `GET /v1/admin/moderation/reports` | 신고 큐 |
+| `GET /v1/admin/community/questions?days=14` | 오늘의 질문 큐. `depth`는 오늘부터 **연속으로** 채워진 날 수이고, `first_gap`이 처음 비는 날이다 |
+| `POST /v1/admin/community/questions` | `{ "question", "question_type", "publish_date" }`. 지난 날짜는 400, 날짜 중복은 409 |
+| `POST /v1/admin/community/questions/{id}/cancel` | 아직 발행되지 않은 질문만 취소 가능 (409 `INVALID_STATE`) |
 | `POST /v1/admin/moderation/answers/{id}` | `{ "action": "hide" \| "remove" \| "restore" }` |
 | `POST /v1/admin/messages/{id}/unlock` | 원문 열람. `reason` 10자 이상 필수, 감사 기록이 **먼저** 남은 뒤 내용이 나간다. admin 역할 전용 |
 | `GET /v1/admin/audit/{kind}/{id}` | 해당 대상에 대한 운영자 접근 이력 |

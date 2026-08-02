@@ -23,6 +23,22 @@ export interface ReportRow {
   vote_count: number;
 }
 
+export interface QueuedQuestion {
+  id: string;
+  question: string;
+  question_type: string;
+  publish_date: string;
+  answer_count: number;
+}
+
+export interface QuestionQueue {
+  /** 오늘부터 연속으로 채워진 날 수. */
+  depth: number;
+  /** 처음으로 비어 있는 날. null이면 조회 구간이 전부 찼다. */
+  first_gap: string | null;
+  questions: QueuedQuestion[];
+}
+
 export interface QualityMetrics {
   questions_asked: number;
   answered: number;
@@ -230,6 +246,92 @@ export class AdminService {
       })),
       safety_events: safety.rows.map((r) => ({ risk_level: r.risk_level, count: Number(r.count) })),
     };
+  }
+
+  /**
+   * 오늘의 질문 큐.
+   *
+   * `depth`는 오늘부터 **연속으로** 채워진 날 수다. 총 개수가 아니라 연속인 이유는,
+   * 중간에 하루가 비면 그날 무료 기능이 통째로 멈추기 때문이다 — 뒤쪽이 아무리
+   * 채워져 있어도 소용이 없다.
+   */
+  async questionQueue(days = 14): Promise<QuestionQueue> {
+    const { rows } = await this.community.query<QueuedQuestion>(
+      `SELECT q.id, q.question, q.question_type,
+              to_char(q.publish_date, 'YYYY-MM-DD') AS publish_date,
+              (SELECT count(*) FROM daily_answers a WHERE a.question_id = q.id)::int AS answer_count
+         FROM daily_questions q
+        WHERE q.publish_date BETWEEN current_date AND current_date + ($1 || ' days')::interval
+        ORDER BY q.publish_date`,
+      [days],
+    );
+
+    // 날짜 계산은 DB에 맡긴다. 앱의 시계와 DB의 current_date가 다른 날을 가리키면
+    // 큐가 비었는데 차 있다고 보고할 수 있다.
+    const { rows: gap } = await this.community.query<{ first_gap: string | null; depth: number }>(
+      `WITH horizon AS (
+         SELECT d::date AS day
+           FROM generate_series(current_date, current_date + ($1 || ' days')::interval, '1 day') d
+       ),
+       gaps AS (
+         SELECT day FROM horizon w
+          WHERE NOT EXISTS (SELECT 1 FROM daily_questions q WHERE q.publish_date = w.day)
+       )
+       SELECT to_char((SELECT min(day) FROM gaps), 'YYYY-MM-DD') AS first_gap,
+              (SELECT count(*) FROM horizon
+                WHERE day < coalesce((SELECT min(day) FROM gaps), 'infinity'::date))::int AS depth`,
+      [days],
+    );
+
+    return { depth: gap[0].depth, first_gap: gap[0].first_gap, questions: rows };
+  }
+
+  /**
+   * 질문 발행 예약. 과거 날짜에는 넣을 수 없다 — 이미 지난 날의 질문은
+   * 아무도 답할 수 없고, 피드만 어지럽힌다.
+   */
+  async scheduleQuestion(
+    operatorId: string,
+    input: { question: string; questionType: string; publishDate: string },
+  ): Promise<QueuedQuestion> {
+    const { rows } = await this.community.query<{ id: string }>(
+      `INSERT INTO daily_questions (question, question_type, publish_date)
+       SELECT $1, $2, $3::date WHERE $3::date >= current_date
+       ON CONFLICT (publish_date) DO NOTHING
+       RETURNING id`,
+      [input.question, input.questionType, input.publishDate],
+    );
+
+    if (rows.length === 0) {
+      const taken = await this.community.query(
+        'SELECT 1 FROM daily_questions WHERE publish_date = $1::date',
+        [input.publishDate],
+      );
+      throw taken.rowCount
+        ? new ApiError('ALREADY_EXISTS', '그 날짜에는 이미 질문이 있습니다. 하루에 하나입니다.')
+        : new ApiError('VALIDATION_FAILED', '지난 날짜에는 질문을 예약할 수 없습니다.');
+    }
+
+    await this.audit(operatorId, 'schedule_question', 'daily_question', rows[0].id, input.question);
+    return {
+      id: rows[0].id,
+      question: input.question,
+      question_type: input.questionType,
+      publish_date: input.publishDate,
+      answer_count: 0,
+    };
+  }
+
+  /** 예약 취소. 오늘 것과 이미 지난 것은 취소할 수 없다 — 답변이 달려 있다. */
+  async unscheduleQuestion(operatorId: string, id: string): Promise<void> {
+    const { rowCount } = await this.community.query(
+      'DELETE FROM daily_questions WHERE id = $1 AND publish_date > current_date',
+      [id],
+    );
+    if (!rowCount) {
+      throw new ApiError('INVALID_STATE', '아직 발행되지 않은 질문만 취소할 수 있습니다.');
+    }
+    await this.audit(operatorId, 'unschedule_question', 'daily_question', id);
   }
 
   /** 운영자 권한 부여. admin만 할 수 있다. */

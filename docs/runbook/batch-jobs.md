@@ -26,6 +26,7 @@ pnpm --filter @ethos/core-api batch --list                # 목록과 설명
 | `review-reminders` | 회고일이 지난 결정에 리마인드 (결정당 최대 3회, 7일 간격) | 일 1회 |
 | `process-exports` | 대기 중인 내보내기 요청 처리 | 10분 |
 | `purge-exports` | 만료된 내보내기 내용 비우기 | 일 1회 |
+| `check-question-queue` | 오늘의 질문 큐 잔여 확인. 오늘·내일이 비면 실패 | 일 1회 |
 | `sweep-sessions` | 오래 지난 만료 세션 행 정리 | 주 1회 |
 
 ## 실패 시 대응
@@ -51,6 +52,11 @@ UPDATE credit_wallets w SET balance = l.balance, updated_at = now()
 **`review-reminders`의 `skipped`가 크다** — 대부분 정상이다. 상한(3회)에 닿았거나
 재발송 간격(7일)이 안 지난 결정이다. `sent`가 0인데 회고 미완료 결정이 많다면
 `action_commitments.reminded_at` 배열을 확인한다.
+
+**`check-question-queue`가 실패** — 오늘 또는 내일의 오늘의 질문이 없다는 뜻이다.
+경고가 아니라 실패로 만든 이유는, 알림 채널이 없는 지금 종료 코드 말고는 알릴 방법이
+없기 때문이다. `POST /v1/admin/community/questions`로 채운다. 큐가 비면 무료 기능 전체가
+멈추므로 그날 안에 처리한다.
 
 ## 알림 채널
 

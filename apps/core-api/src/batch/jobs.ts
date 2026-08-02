@@ -13,6 +13,7 @@ import { CreditService } from '../credits/credit.service.js';
 import { MemoryService } from '../memory/memory.service.js';
 import { ReminderService } from '../decisions/reminder.service.js';
 import { CommunityService } from '../community/community.service.js';
+import { AdminService } from '../admin/admin.service.js';
 import { DeletionService } from '../privacy/deletion.service.js';
 import { ExportService } from '../privacy/export.service.js';
 import { CommunityDb } from '../db/db.service.js';
@@ -38,6 +39,7 @@ export function buildJobs(core: CoreDb, communityDb: CommunityDb): Job[] {
   const reminders = new ReminderService(core);
   const exports_ = new ExportService(core);
   const deletion = new DeletionService(core, new CommunityService(communityDb));
+  const admin = new AdminService(core, communityDb);
 
   return [
     {
@@ -92,6 +94,21 @@ export function buildJobs(core: CoreDb, communityDb: CommunityDb): Job[] {
       name: 'purge-exports',
       description: '만료된 내보내기 파일 내용을 비운다.',
       run: async () => ({ expired: await exports_.purgeExpired() }),
+    },
+    {
+      name: 'check-question-queue',
+      description: '오늘의 질문 큐가 비지 않았는지 확인한다. 오늘·내일이 비면 실패로 끝난다.',
+      run: async () => {
+        const queue = await admin.questionQueue(14);
+        // 알림 채널이 없으므로 알릴 방법은 종료 코드뿐이다. 오늘·내일이 비어 있으면
+        // 무료 기능이 곧 멈춘다는 뜻이라 경고가 아니라 실패로 다룬다.
+        if (queue.depth < 2) {
+          throw new Error(
+            `오늘의 질문 큐가 ${queue.depth}일치뿐이다. 비는 날: ${queue.first_gap}`,
+          );
+        }
+        return { depth: queue.depth, first_gap: queue.first_gap };
+      },
     },
     {
       name: 'sweep-sessions',
