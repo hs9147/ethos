@@ -6,8 +6,8 @@
 
 | 파일 | 내용 | 상태 |
 |---|---|---|
-| `deploy.md` | 환경별 배포 절차, 배포 전 체크리스트, 승인 게이트 | 미작성 — M1-03(CI·환경 기반)과 함께 작성 |
-| `rollback.md` | 롤백 절차·판단 기준, 마이그레이션 되돌리기 | 미작성 — deploy.md와 동시 |
+| [`deploy.md`](deploy.md) | 환경별 배포 절차, 배포 전 체크리스트, 자격증명 분리 | 작성됨 |
+| [`rollback.md`](rollback.md) | 롤백 절차·판단 기준, 되돌릴 수 없는 것 | 작성됨 |
 | [`environments.md`](environments.md) | 환경 변수·시크릿 키 목록(값 제외), 환경별 차이 | 작성됨 |
 | `incidents.md` | LLM 장애(폴백), PG 웹훅 유실(재대사), DB 장애 대응 | 미작성 — 해당 기능 구현 시 |
 | [`batch-jobs.md`](batch-jobs.md) | 보존·만료·대사 배치 목록과 수동 재실행 절차 | 작성됨 |

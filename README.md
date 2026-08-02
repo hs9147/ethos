@@ -33,7 +33,9 @@ AI 서비스(Python FastAPI)는 M3에서 추가된다 (ADR-0001).
 pnpm install
 export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
 export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
-pnpm db:migrate
+pnpm db:migrate                       # 소유자 권한
+export CORE_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_core"
+export COMMUNITY_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_community"
 pnpm --filter @ethos/core-api test    # 실제 PostgreSQL에 붙는다
 pnpm --filter @ethos/core-api dev
 ```
@@ -52,6 +54,7 @@ pnpm --filter @ethos/core-api dev
 - 데이터 권리: 내보내기, 계정 삭제(30일 유예·법정 보존 이관), 목적별 동의
 - 배치 10종: 파기·만료·대사·리마인드·내보내기 ([런북](docs/runbook/batch-jobs.md))
 - 운영: 운영자 RBAC, 신고 큐·모더레이션, 사유 필수 원문 열람, 품질 대시보드
+- CI: 마이그레이션·타입·테스트·DB 역할 권한·배치 멱등성 검증
 
 ## 아직 없는 것
 

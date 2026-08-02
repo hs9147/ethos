@@ -6,8 +6,10 @@
 
 | 키 | 용도 | 비고 |
 |---|---|---|
-| `CORE_DATABASE_URL` | Core DB 연결 문자열 | 결정·기억·크레딧·감사 |
-| `COMMUNITY_DATABASE_URL` | Community DB 연결 문자열 | ADR-0003에 따라 **반드시 Core와 다른 인스턴스** |
+| `CORE_DATABASE_URL` | Core DB 소유자 연결. 마이그레이션·배치 전용 | 결정·기억·크레딧·감사 |
+| `COMMUNITY_DATABASE_URL` | Community DB 소유자 연결 | ADR-0003에 따라 **반드시 Core와 다른 인스턴스** |
+| `CORE_APP_DATABASE_URL` | 애플리케이션 연결(`ethos_app`) | **운영 필수.** 없으면 소유자 URL로 떨어져 원장 불변식이 강제되지 않는다 (0013) |
+| `COMMUNITY_APP_DATABASE_URL` | 애플리케이션 연결(`ethos_app`) | 위와 동일 |
 | `PORT` | Core API 포트 | 기본 3000 |
 | `NODE_ENV` | 실행 모드 | `production`에서는 목업 신원 공급자·목업 LLM 생성이 거부된다 |
 | `ETHOS_LLM` | 질문 생성기 모드 | `mock`(기본) 또는 `off`. `mock`은 production에서 거부된다 (ADR-0008) |
@@ -46,8 +48,12 @@ cp apps/core-api/.env.example apps/core-api/.env   # 필요 시 값 수정
 export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
 export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
 
-# 5. 마이그레이션
+# 5. 마이그레이션 (소유자 권한)
 pnpm db:migrate
+
+# 5-1. 앱 연결은 ethos_app으로. 운영과 같은 권한에서 개발하기 위해서다.
+export CORE_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_core"
+export COMMUNITY_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_community"
 
 # 6. 테스트 (실제 DB에 붙는다. 시작 시 데이터를 비운다)
 pnpm --filter @ethos/core-api test
