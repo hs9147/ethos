@@ -16,6 +16,7 @@
 | [구현 현황](docs/plan/implementation-plan.md) | 마일스톤과 작업 상태 |
 | [ADR](docs/adr/README.md) | 의사결정 기록 |
 | [런북](docs/runbook/README.md) | 배포·운영 매뉴얼 |
+| [사용자 매뉴얼](docs/manual/README.md) | 결정 세션·크레딧·오늘의 질문·내 데이터 |
 
 ## 구조
 
