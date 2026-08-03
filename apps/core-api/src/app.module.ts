@@ -31,6 +31,7 @@ import { CommunityService } from './community/community.service.js';
 import { CommunityController } from './community/community.controller.js';
 import { createQuestionGenerator } from './llm/llm.module.js';
 import { ReminderService } from './decisions/reminder.service.js';
+import { createNotifier, NotifierToken } from './notifications/notifier.js';
 import { ExportService } from './privacy/export.service.js';
 import { DeletionService } from './privacy/deletion.service.js';
 import { PrivacyController } from './privacy/privacy.controller.js';
@@ -119,6 +120,11 @@ export class DbModule {}
         const redis = redisClient();
         return redis ? new RedisRateLimitStore(redis) : new InMemoryRateLimitStore();
       },
+    },
+    {
+      provide: NotifierToken,
+      inject: [CoreDb, FieldCryptoToken],
+      useFactory: (db: CoreDb, crypto: FieldCrypto) => createNotifier(db, crypto),
     },
     CommunityService,
     ReminderService,

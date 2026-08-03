@@ -9,7 +9,7 @@
  */
 import { Inject, Injectable } from '@nestjs/common';
 import { CoreDb } from '../db/db.service.js';
-import { LogNotifier, type Notifier } from '../notifications/notifier.js';
+import { LogNotifier, NotifierToken, type Notifier } from '../notifications/notifier.js';
 
 /** 한 결정에 대해 보낼 수 있는 리마인드의 최대 횟수. */
 export const MAX_REMINDERS = 3;
@@ -25,7 +25,7 @@ export interface ReminderResult {
 export class ReminderService {
   constructor(
     @Inject(CoreDb) private readonly db: CoreDb,
-    private readonly notifier: Notifier = new LogNotifier(),
+    @Inject(NotifierToken) private readonly notifier: Notifier = new LogNotifier(),
   ) {}
 
   /**
