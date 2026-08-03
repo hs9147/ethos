@@ -1,7 +1,7 @@
 /**
  * 결정 API. docs/ethos-api-spec.md "결정 케이스", "대화 세션", "Decision Card·결심·회고"
  */
-import { Body, Controller, Headers, Inject, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Inject, Param, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { ApiError } from '../common/errors.js';
 import { Auth, type AuthContext } from '../auth/auth.guard.js';
@@ -34,6 +34,17 @@ export class DecisionController {
     @Inject(DecisionService) private readonly decisions: DecisionService,
     @Inject(SessionService) private readonly sessions: SessionService,
   ) {}
+
+  /** 내 결정 목록. 회고가 필요한 것이 무엇인지 여기서 보인다. */
+  @Get()
+  async list(@Auth() auth: AuthContext, @Query('limit') limit?: string) {
+    return { cases: await this.decisions.list(auth.userId, Number(limit) || 50) };
+  }
+
+  @Get(':id')
+  async detail(@Auth() auth: AuthContext, @Param('id') caseId: string) {
+    return this.decisions.detail(caseId, auth.userId);
+  }
 
   @Post()
   async create(@Auth() auth: AuthContext, @Body() body: unknown) {

@@ -10,9 +10,6 @@
  */
 import { expect, test } from '@playwright/test';
 
-/** 크레딧이 들어 있는 시드 계정. 유료 루프가 쓴다. */
-const SEEDED = process.env.E2E_EMAIL ?? 'guide@example.com';
-
 /**
  * 무료 루프는 매번 새 계정으로 돈다.
  *
@@ -24,13 +21,14 @@ function freshEmail(): string {
   return `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
 }
 
+/** 시드 계정은 setup이 이미 로그인해 두었다. 화면이 뜨는 것만 확인한다. */
+async function useSeeded(page: import('@playwright/test').Page) {
+  await page.goto('/');
+  await expect(page.getByTestId('balance')).toBeVisible();
+}
+
 async function login(page: import('@playwright/test').Page, email: string) {
   await page.goto('/');
-  await page.evaluate(() => document.cookie.split(';').forEach((c) => {
-    document.cookie = `${c.split('=')[0].trim()}=; max-age=0; path=/`;
-  }));
-  await page.reload();
-
   const code = page.getByLabel('이메일');
   await code.fill(email);
   await page.getByRole('button', { name: '로그인' }).click();
@@ -38,6 +36,10 @@ async function login(page: import('@playwright/test').Page, email: string) {
 }
 
 test.describe('무료 루프 — 오늘의 질문', () => {
+  // 세션 쿠키는 httpOnly라 자바스크립트로 지울 수 없다. 시드 세션을 아예 싣지 않는
+  // 컨텍스트에서 돌려야 새 계정으로 로그인할 수 있다.
+  test.use({ storageState: { cookies: [], origins: [] } });
+
   test('질문을 보고 답변을 남기면 피드에 뜬다', async ({ page }) => {
     await login(page, freshEmail());
 
@@ -74,8 +76,8 @@ test.describe('무료 루프 — 오늘의 질문', () => {
 
 test.describe('유료 루프 — 결정', () => {
   test('세션을 시작하면 비용을 미리 알리고 크레딧이 빠진다', async ({ page }) => {
-    await login(page, SEEDED);
-    await page.getByRole('button', { name: '결정' }).click();
+    await useSeeded(page);
+    await page.getByRole('button', { name: '결정', exact: true }).click();
 
     const before = Number((await page.getByTestId('balance').innerText()).replace(/\D/g, ''));
 
@@ -92,8 +94,8 @@ test.describe('유료 루프 — 결정', () => {
   });
 
   test('첫 질문은 안전 확인이고, 왜 물었는지 열어 볼 수 있다', async ({ page }) => {
-    await login(page, SEEDED);
-    await page.getByRole('button', { name: '결정' }).click();
+    await useSeeded(page);
+    await page.getByRole('button', { name: '결정', exact: true }).click();
     await page.getByLabel('무엇을 결정하려 하나요?').fill('가격을 올릴지');
     await page.getByRole('button', { name: /사용하고 시작/ }).click();
 
@@ -106,8 +108,8 @@ test.describe('유료 루프 — 결정', () => {
   });
 
   test('대화를 마치면 결정문을 직접 쓰고 확정한다', async ({ page }) => {
-    await login(page, SEEDED);
-    await page.getByRole('button', { name: '결정' }).click();
+    await useSeeded(page);
+    await page.getByRole('button', { name: '결정', exact: true }).click();
     await page.getByLabel('무엇을 결정하려 하나요?').fill('적자 지점을 닫을지');
     await page.getByRole('button', { name: /사용하고 시작/ }).click();
     await expect(page.getByTestId('current-question')).toBeVisible();
@@ -134,5 +136,55 @@ test.describe('유료 루프 — 결정', () => {
     await page.getByRole('button', { name: '확정' }).click();
 
     await expect(page.getByTestId('committed')).toBeVisible();
+  });
+});
+
+/**
+ * 회고 루프 — 리마인드 메일이 데려오는 곳.
+ *
+ * 이 화면이 없으면 리마인드를 받아도 갈 데가 없다. 무료 루프이면서 KPI(30일 내
+ * 회고율)의 대상이므로, 닿지 않으면 지표 자체가 의미를 잃는다.
+ */
+test.describe('회고 루프', () => {
+  test('확정한 결정이 목록에 뜨고 회고를 남길 수 있다', async ({ page }) => {
+    await useSeeded(page);
+
+    // 확정까지 마친 결정을 하나 만든다.
+    await page.getByRole('button', { name: '결정', exact: true }).click();
+    const title = '회고 확인용 결정';
+    await page.getByLabel('무엇을 결정하려 하나요?').fill(title);
+    await page.getByRole('button', { name: /사용하고 시작/ }).click();
+    await expect(page.getByTestId('current-question')).toBeVisible();
+
+    for (let i = 0; i < 20; i += 1) {
+      const carryOn = page.getByRole('button', { name: '계속' });
+      if (await carryOn.isVisible().catch(() => false)) {
+        await carryOn.click();
+        await page.waitForTimeout(150);
+        continue;
+      }
+      if (!(await page.getByTestId('current-question').isVisible().catch(() => false))) break;
+      await page.getByLabel('답변').fill('확인된 사실을 적습니다.');
+      await page.getByRole('button', { name: '답변' }).click();
+      await page.waitForTimeout(150);
+    }
+
+    const statement = '분기마다 지표를 보고 다시 판단한다';
+    await page.getByPlaceholder('90일 제한 권한 위임 실험을 진행한다').fill(statement);
+    await page.getByRole('button', { name: '확정' }).click();
+    await expect(page.getByTestId('committed')).toBeVisible();
+
+    // 목록에서 찾아 연다.
+    await page.getByRole('button', { name: '내 결정' }).click();
+    await page.getByRole('button', { name: title }).first().click();
+
+    // 회고 화면에는 그때의 결정문이 함께 있어야 한다.
+    await expect(page.getByTestId('statement')).toContainText(statement);
+
+    await page.getByLabel('잘된 점').fill('범위를 좁혀서 판단한 것');
+    await page.getByLabel('예상과 달랐던 점').fill('반응 속도');
+    await page.getByRole('button', { name: '회고 저장' }).click();
+
+    await expect(page.getByTestId('reviews')).toContainText('범위를 좁혀서 판단한 것');
   });
 });

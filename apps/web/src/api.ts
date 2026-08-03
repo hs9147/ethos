@@ -82,6 +82,31 @@ export interface Issued {
   reason?: string;
 }
 
+export interface DecisionSummary {
+  id: string;
+  title: string;
+  status: string;
+  created_at: string;
+  review_date: string | null;
+  review_count: number;
+  review_due: boolean;
+}
+
+export interface DecisionDetail {
+  id: string;
+  title: string;
+  statement: string | null;
+  status: string;
+  review_date: string | null;
+  reviews: Array<{
+    id: string;
+    went_well: string | null;
+    differed: string | null;
+    next_check: string | null;
+    reviewed_at: string;
+  }>;
+}
+
 /** 세션 엔드포인트는 질문과 진행 상황을 함께 준다. */
 export interface Turn {
   issued: Issued;
@@ -104,6 +129,11 @@ export const api = {
     request<{ vote_count: number }>(`/v1/community/answers/${answerId}/vote`, { method: 'PUT' }),
 
   wallet: () => get<{ balance: number }>('/v1/credits/wallet'),
+
+  cases: () => get<{ cases: DecisionSummary[] }>('/v1/decision-cases'),
+  caseDetail: (caseId: string) => get<DecisionDetail>(`/v1/decision-cases/${caseId}`),
+  review: (caseId: string, input: { went_well: string; differed: string; next_check: string }) =>
+    post<{ review_id: string }>(`/v1/decision-cases/${caseId}/reviews`, { kind: 'light', ...input }),
 
   createCase: (title: string) => post<{ id: string }>('/v1/decision-cases', { title }),
   startSession: (caseId: string, mode: 'quick' | 'deep', idempotencyKey: string) =>

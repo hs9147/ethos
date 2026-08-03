@@ -364,3 +364,96 @@ describe('중간 요약 확정', () => {
     expect(rows).toHaveLength(0);
   });
 });
+
+/**
+ * 결정 목록·상세.
+ *
+ * 회고 리마인드가 앱으로 데려온 사용자가 처음 보는 화면이다. 이 둘이 없으면
+ * 사용자는 **자기 결정을 찾을 수 없고**, 무료 회고 루프 전체가 닿지 않는다.
+ */
+describe('결정 목록·상세', () => {
+  /** 확정까지 마친 결정 하나. */
+  async function committedCase(reviewDate: string) {
+    const { userId, tenantId } = await createUser();
+    const decision = await decisions.create(userId, tenantId, '적자 지점을 닫을지');
+    await decisions.commit(decision.id, userId, {
+      statement: '90일 동안 지표를 보고 다시 판단한다',
+      payload: {},
+      reviewDate,
+    });
+    return { userId, caseId: decision.id };
+  }
+
+  function daysFromNow(days: number): string {
+    return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+  }
+
+  it('내 결정만 보인다', async () => {
+    const mine = await committedCase(daysFromNow(30));
+    const other = await committedCase(daysFromNow(30));
+
+    const list = await decisions.list(mine.userId);
+
+    expect(list.map((c) => c.id)).toContain(mine.caseId);
+    expect(list.map((c) => c.id)).not.toContain(other.caseId);
+  });
+
+  it('제목이 복호되어 나온다', async () => {
+    const { userId } = await committedCase(daysFromNow(30));
+
+    const list = await decisions.list(userId);
+
+    expect(list[0].title).toBe('적자 지점을 닫을지');
+  });
+
+  it('회고일이 지났는데 회고가 없으면 review_due가 참이다', async () => {
+    const { userId, caseId } = await committedCase(daysFromNow(-1));
+
+    const list = await decisions.list(userId);
+
+    expect(list.find((c) => c.id === caseId)?.review_due).toBe(true);
+  });
+
+  it('회고를 쓰면 review_due가 꺼진다', async () => {
+    const { userId, caseId } = await committedCase(daysFromNow(-1));
+    await decisions.review(caseId, userId, { kind: 'light', wentWell: '범위를 좁힌 것' });
+
+    const list = await decisions.list(userId);
+
+    expect(list.find((c) => c.id === caseId)?.review_due).toBe(false);
+  });
+
+  it('회고일이 아직 오지 않으면 review_due가 거짓이다', async () => {
+    const { userId, caseId } = await committedCase(daysFromNow(30));
+
+    const list = await decisions.list(userId);
+
+    expect(list.find((c) => c.id === caseId)?.review_due).toBe(false);
+  });
+
+  it('상세에 그때의 결정문과 지난 회고가 함께 나온다', async () => {
+    // 회고는 결과가 아니라 판단을 돌아보는 것이라, 그때의 기록이 눈앞에 있어야 한다.
+    const { userId, caseId } = await committedCase(daysFromNow(-1));
+    await decisions.review(caseId, userId, {
+      kind: 'light',
+      wentWell: '권한 범위를 명확히 한 것',
+      differed: '재무 판단 속도',
+    });
+
+    const detail = await decisions.detail(caseId, userId);
+
+    expect(detail.statement).toBe('90일 동안 지표를 보고 다시 판단한다');
+    expect(detail.reviews).toHaveLength(1);
+    expect(detail.reviews[0].went_well).toBe('권한 범위를 명확히 한 것');
+    expect(detail.reviews[0].differed).toBe('재무 판단 속도');
+  });
+
+  it('남의 결정 상세는 존재를 알리지 않는다', async () => {
+    const { caseId } = await committedCase(daysFromNow(30));
+    const attacker = await createUser();
+
+    await expect(decisions.detail(caseId, attacker.userId)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
+});

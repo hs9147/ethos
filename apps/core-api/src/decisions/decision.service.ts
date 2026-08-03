@@ -18,6 +18,35 @@ export interface DecisionCase {
   created_at: Date;
 }
 
+export interface DecisionSummary {
+  id: string;
+  title: string;
+  status: string;
+  created_at: Date;
+  review_date: string | null;
+  review_count: number;
+  /** 회고일이 지났는데 아직 회고가 없다. 목록에서 바로 보여야 한다. */
+  review_due: boolean;
+}
+
+export interface DecisionDetail {
+  id: string;
+  title: string;
+  /** 확정된 결정문. 아직 확정 전이면 null. */
+  statement: string | null;
+  status: string;
+  created_at: Date;
+  review_date: string | null;
+  reviews: Array<{
+    id: string;
+    kind: string;
+    went_well: string | null;
+    differed: string | null;
+    next_check: string | null;
+    reviewed_at: Date;
+  }>;
+}
+
 @Injectable()
 export class DecisionService {
   constructor(
@@ -45,6 +74,111 @@ export class DecisionService {
    * statement는 사용자 자신의 언어로 받는다 — "Ethos가 결정했다"가 아니라
    * "사용자가 선택했다"로 기록하기 위해서다 (기획서 윤리 규칙).
    */
+  /**
+   * 내 결정 목록.
+   *
+   * 회고 리마인드가 앱으로 데려온 사용자가 처음 보는 화면이다. 그래서 **회고가
+   * 필요한지**를 목록에서 바로 알 수 있어야 한다 — 회고일이 지났는데 아직 회고가
+   * 없으면 `review_due`가 참이다.
+   */
+  async list(userId: string, limit = 50): Promise<DecisionSummary[]> {
+    const { rows } = await this.db.query<{
+      id: string;
+      title_enc: Buffer;
+      status: string;
+      created_at: Date;
+      review_date: string | null;
+      review_count: number;
+    }>(
+      `SELECT c.id, c.title_enc, c.status::text, c.created_at,
+              to_char(a.review_date, 'YYYY-MM-DD') AS review_date,
+              (SELECT count(*) FROM outcome_reviews r
+                WHERE r.case_id = c.id AND r.deleted_at IS NULL)::int AS review_count
+         FROM decision_cases c
+         LEFT JOIN LATERAL (
+           SELECT review_date FROM action_commitments
+            WHERE case_id = c.id ORDER BY review_date LIMIT 1
+         ) a ON true
+        WHERE c.created_by = $1 AND c.deleted_at IS NULL
+        ORDER BY c.created_at DESC
+        LIMIT $2`,
+      [userId, limit],
+    );
+
+    const today = new Date().toISOString().slice(0, 10);
+    return rows.map((row) => ({
+      id: row.id,
+      title: this.crypto.decrypt(row.title_enc),
+      status: row.status,
+      created_at: row.created_at,
+      review_date: row.review_date,
+      review_count: row.review_count,
+      review_due: row.review_date !== null && row.review_date <= today && row.review_count === 0,
+    }));
+  }
+
+  /**
+   * 결정 상세. 회고 화면이 쓴다.
+   *
+   * **확정 시점의 결정문과 지난 회고를 함께 준다.** 회고는 "잘됐나"가 아니라
+   * "그때 알 수 있던 것에 비추어 충분히 따져 봤나"를 묻는 것이라, 그때의 기록이
+   * 눈앞에 있어야 한다.
+   */
+  async detail(caseId: string, userId: string): Promise<DecisionDetail> {
+    const { rows } = await this.db.query<{
+      id: string;
+      title_enc: Buffer;
+      statement_enc: Buffer | null;
+      status: string;
+      created_at: Date;
+    }>(
+      `SELECT id, title_enc, statement_enc, status::text, created_at
+         FROM decision_cases
+        WHERE id = $1 AND created_by = $2 AND deleted_at IS NULL`,
+      [caseId, userId],
+    );
+    // 남의 결정은 존재 자체를 알리지 않는다.
+    if (rows.length === 0) throw new ApiError('NOT_FOUND', '결정을 찾을 수 없습니다.');
+
+    const reviews = await this.db.query<{
+      id: string;
+      kind: string;
+      went_well_enc: Buffer | null;
+      differed_enc: Buffer | null;
+      next_check_enc: Buffer | null;
+      reviewed_at: Date;
+    }>(
+      `SELECT id, kind, went_well_enc, differed_enc, next_check_enc, reviewed_at
+         FROM outcome_reviews
+        WHERE case_id = $1 AND deleted_at IS NULL
+        ORDER BY reviewed_at DESC`,
+      [caseId],
+    );
+
+    const { rows: commitments } = await this.db.query<{ review_date: string | null }>(
+      `SELECT to_char(review_date, 'YYYY-MM-DD') AS review_date FROM action_commitments
+        WHERE case_id = $1 ORDER BY review_date LIMIT 1`,
+      [caseId],
+    );
+
+    return {
+      id: rows[0].id,
+      title: this.crypto.decrypt(rows[0].title_enc),
+      statement: this.crypto.decryptNullable(rows[0].statement_enc),
+      status: rows[0].status,
+      created_at: rows[0].created_at,
+      review_date: commitments[0]?.review_date ?? null,
+      reviews: reviews.rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        went_well: this.crypto.decryptNullable(r.went_well_enc),
+        differed: this.crypto.decryptNullable(r.differed_enc),
+        next_check: this.crypto.decryptNullable(r.next_check_enc),
+        reviewed_at: r.reviewed_at,
+      })),
+    };
+  }
+
   async commit(
     caseId: string,
     userId: string,

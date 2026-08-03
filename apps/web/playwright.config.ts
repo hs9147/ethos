@@ -23,6 +23,16 @@ export default defineConfig({
     // 환경에 미리 설치된 브라우저를 쓴다. 내려받지 않는다.
     launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined },
   },
+  // 로그인은 IP당 분당 10회다. 시드 계정 세션을 한 번 만들어 재사용한다.
+  projects: [
+    { name: 'setup', testMatch: /auth\.setup\.ts/ },
+    {
+      name: 'e2e',
+      testMatch: /loops\.spec\.ts/,
+      dependencies: ['setup'],
+      use: { storageState: '.auth/seeded.json' },
+    },
+  ],
   webServer: {
     command: 'pnpm dev',
     url: 'http://127.0.0.1:5173',

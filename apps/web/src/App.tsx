@@ -13,8 +13,9 @@ import { api, ApiError } from './api.js';
 import { Login } from './Login.js';
 import { Today } from './Today.js';
 import { Decide } from './Decide.js';
+import { Review } from './Review.js';
 
-type Tab = 'today' | 'decide';
+type Tab = 'today' | 'decide' | 'review';
 
 export function App() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -69,8 +70,13 @@ export function App() {
             <button aria-current={tab === 'decide'} onClick={() => setTab('decide')}>
               결정
             </button>
+            <button aria-current={tab === 'review'} onClick={() => setTab('review')}>
+              내 결정
+            </button>
           </nav>
-          {tab === 'today' ? <Today /> : <Decide onBalanceChange={setBalance} />}
+          {tab === 'today' ? <Today /> : null}
+          {tab === 'decide' ? <Decide onBalanceChange={setBalance} /> : null}
+          {tab === 'review' ? <Review /> : null}
         </>
       )}
 
