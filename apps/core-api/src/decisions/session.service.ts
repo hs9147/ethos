@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
+import { FieldCrypto, FieldCryptoToken } from '../crypto/field-crypto.js';
 import { CreditService, SESSION_COST, type SessionMode } from '../credits/credit.service.js';
 import { QuestionService, type Issued, type QuestionGenerator } from '../questions/question.service.js';
 import { deserialize, halt, serialize, type FsmState } from '../questions/fsm.js';
@@ -45,6 +46,7 @@ export class SessionService {
     @Inject(EphemeralBuffer) private readonly ephemeral: EphemeralBuffer,
     @Inject(QuestionService) private readonly questions: QuestionService,
     @Inject(MemoryService) private readonly memories: MemoryService,
+    @Inject(FieldCryptoToken) private readonly crypto: FieldCrypto,
     private readonly safety: SafetyClassifier = new RuleSafetyClassifier(),
     /** LLM 어댑터는 M3-02에서 주입된다. 없으면 폴백 질문으로 대화가 굴러간다. */
     private readonly generator?: QuestionGenerator,
@@ -295,7 +297,7 @@ export class SessionService {
       `INSERT INTO messages (session_id, sender, content_enc, seq)
        VALUES ($1, $2, $3,
          (SELECT coalesce(max(seq), 0) + 1 FROM messages WHERE session_id = $1))`,
-      [sessionId, sender, Buffer.from(content, 'utf8')],
+      [sessionId, sender, this.crypto.encrypt(content)],
     );
   }
 
@@ -312,7 +314,7 @@ export class SessionService {
       'SELECT sender, content_enc FROM messages WHERE session_id = $1 ORDER BY seq',
       [sessionId],
     );
-    return messages.map((m) => ({ sender: m.sender, content: m.content_enc.toString('utf8') }));
+    return messages.map((m) => ({ sender: m.sender, content: this.crypto.decrypt(m.content_enc) }));
   }
 
   /**
@@ -340,7 +342,7 @@ export class SessionService {
       questions: rows.map((r) => ({
         stage: r.stage,
         question_type: r.question_type,
-        why: r.reason.toString('utf8'),
+        why: this.crypto.decrypt(r.reason),
         policy_rule: r.policy_rule,
         model_id: r.model_id,
         memory_used: r.memory_used,
@@ -374,7 +376,7 @@ export class SessionService {
       `SELECT content_enc FROM messages WHERE session_id = $1 AND sender = 'ethos' ORDER BY seq`,
       [sessionId],
     );
-    return rows.map((r) => r.content_enc.toString('utf8'));
+    return rows.map((r) => this.crypto.decrypt(r.content_enc));
   }
 
   /**
@@ -396,7 +398,7 @@ export class SessionService {
         sessionId,
         issued.stage,
         issued.questionType,
-        Buffer.from(issued.reason, 'utf8'),
+        this.crypto.encrypt(issued.reason),
         issued.policyRule,
         issued.modelId,
         memoryUsed,

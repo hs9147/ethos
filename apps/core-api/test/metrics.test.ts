@@ -9,11 +9,11 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { MetricsService, FLOORS } from '../src/metrics/metrics.service.js';
 import { CreditService } from '../src/credits/credit.service.js';
 import { DecisionService } from '../src/decisions/decision.service.js';
-import { closeAll, community, core, createOrder, createUser } from './helpers.js';
+import { closeAll, community, core, createOrder, createUser, crypto } from './helpers.js';
 
 const metrics = new MetricsService(core, community);
 const credits = new CreditService(core);
-const decisions = new DecisionService(core);
+const decisions = new DecisionService(core, crypto);
 
 /** 가입일을 과거로 돌린 사용자. 습관·지불 지표는 시간이 지나야 판정 대상이 된다. */
 async function agedUser(daysAgo: number) {
@@ -25,7 +25,7 @@ async function agedUser(daysAgo: number) {
   const { rows } = await core.query<{ community_member_id: string }>(
     `INSERT INTO community_member_map (user_id, display_name_enc) VALUES ($1, $2)
      RETURNING community_member_id`,
-    [userId, Buffer.from('익명', 'utf8')],
+    [userId, crypto.encrypt('익명')],
   );
   return { userId, tenantId, memberId: rows[0].community_member_id };
 }

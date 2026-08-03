@@ -5,9 +5,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { MemoryService } from '../src/memory/memory.service.js';
-import { closeAll, core, createUser } from './helpers.js';
+import { closeAll, core, createUser, crypto } from './helpers.js';
 
-const memories = new MemoryService(core);
+const memories = new MemoryService(core, crypto);
 const PRINCIPLE = '가족 관계를 보존하되 역할 책임은 분명히 한다';
 
 afterAll(closeAll);

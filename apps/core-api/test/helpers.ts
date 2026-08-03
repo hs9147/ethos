@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { loadEnvFile } from '@ethos/db';
 import { CommunityDb, CoreDb } from '../src/db/db.service.js';
+import { FieldCrypto } from '../src/crypto/field-crypto.js';
+import { LocalKeyProvider } from '../src/crypto/key-provider.js';
 
 // 테스트 워커는 별도 프로세스라 globalSetup에서 올린 값이 오지 않는다. 여기서 직접 올린다.
 loadEnvFile();
@@ -26,12 +28,15 @@ const ownerUrl = (key: 'CORE_DATABASE_URL' | 'COMMUNITY_DATABASE_URL'): string =
 export const core = new CoreDb(ownerUrl('CORE_DATABASE_URL'));
 export const community = new CommunityDb(ownerUrl('COMMUNITY_DATABASE_URL'));
 
+/** 모든 테스트가 같은 데이터 키를 쓴다. 파일마다 다르면 서로 쓴 행을 읽지 못한다. */
+export const crypto = new FieldCrypto(await new LocalKeyProvider().dataKey());
+
 export async function createUser(): Promise<{ userId: string; tenantId: string }> {
   const suffix = randomUUID();
   const { rows: users } = await core.query<{ id: string }>(
     `INSERT INTO users (email_hash, email_enc, auth_provider)
      VALUES ($1, $2, 'email') RETURNING id`,
-    [`hash-${suffix}`, Buffer.from(`u-${suffix}@example.com`)],
+    [`hash-${suffix}`, crypto.encrypt(`u-${suffix}@example.com`)],
   );
   const { rows: tenants } = await core.query<{ id: string }>(
     `INSERT INTO tenants (kind, kms_key_id) VALUES ('personal', 'local-test-key') RETURNING id`,

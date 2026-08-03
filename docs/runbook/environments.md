@@ -22,9 +22,26 @@
 | `GOOGLE_APPLICATION_CREDENTIALS` | 서비스 계정 키 경로 | ADC가 파일에서 오는 경우에만. 워크로드 아이덴티티를 쓰면 불필요 |
 | `EMAIL_HASH_SECRET` | 이메일 조회용 해시의 서버 비밀 | 바꾸면 기존 해시로 조회할 수 없다 |
 | `KMS_KEY_ID` | 테넌트 데이터 키 식별자 | 미설정 시 로컬 개발용 값 |
+| `FIELD_ENCRYPTION_KEY` | 필드 암호화 데이터 키 (base64 32바이트) | 미설정 시 개발용 고정 키로 파생된다. **키를 잃으면 `_enc` 컬럼을 복구할 수 없다** (ADR-0012) |
 | `LEGAL_HOLD_SECRET` | 보존 기록의 대체 키 비밀 | **로테이션 금지** — 바꾸면 과거 보존 기록과의 연결이 끊긴다 |
 
 미구현 항목(붙는 시점): OIDC 자격증명(ADR-0007), `PG_*` 결제 키(M5-02), `REDIS_URL`(인메모리 버퍼 대체).
+
+### 필드 암호화 키
+
+`_enc` 컬럼은 AES-256-GCM으로 암호화된다(ADR-0012). 키는 시작할 때 한 번 풀려 메모리에 머문다.
+
+**운영에서 `LocalKeyProvider`는 거부된다.** KMS가 데이터 키를 감싸는 공급자를 붙이기 전까지 `NODE_ENV=production`으로는 기동되지 않는다 — 감싸지 않은 키를 환경변수로 들고 다니는 것이 KMS를 쓰는 이유 그 자체이기 때문이다.
+
+**키는 백업 대상이다.** 잃으면 결정 제목·대화 원문·기억 요약·이메일을 복구할 방법이 없다. `LEGAL_HOLD_SECRET`과 같은 등급으로 다룬다.
+
+개발용 키를 새로 만들려면:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+```
+
+키를 바꾸면 **기존 행을 읽을 수 없다.** 개발 DB는 `pnpm db:reset`으로 비운다.
 
 ### Vertex 자격증명 (ADC)
 

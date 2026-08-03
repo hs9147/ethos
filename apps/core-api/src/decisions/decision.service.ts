@@ -7,6 +7,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
+import { FieldCrypto, FieldCryptoToken } from '../crypto/field-crypto.js';
 
 export type RetentionMode = 'standard' | 'ephemeral';
 
@@ -19,7 +20,10 @@ export interface DecisionCase {
 
 @Injectable()
 export class DecisionService {
-  constructor(@Inject(CoreDb) private readonly db: CoreDb) {}
+  constructor(
+    @Inject(CoreDb) private readonly db: CoreDb,
+    @Inject(FieldCryptoToken) private readonly crypto: FieldCrypto,
+  ) {}
 
   async create(
     userId: string,
@@ -31,7 +35,7 @@ export class DecisionService {
       `INSERT INTO decision_cases (tenant_id, created_by, title_enc, retention_mode)
        VALUES ($1, $2, $3, $4)
        RETURNING id, status::text, retention_mode::text, created_at`,
-      [tenantId, userId, Buffer.from(title, 'utf8'), retentionMode],
+      [tenantId, userId, this.crypto.encrypt(title), retentionMode],
     );
     return rows[0];
   }
@@ -50,19 +54,19 @@ export class DecisionService {
       const { rowCount } = await client.query(
         `UPDATE decision_cases SET status = 'committed', statement_enc = $3
           WHERE id = $1 AND created_by = $2 AND deleted_at IS NULL`,
-        [caseId, userId, Buffer.from(input.statement, 'utf8')],
+        [caseId, userId, this.crypto.encrypt(input.statement)],
       );
       if (!rowCount) throw new ApiError('NOT_FOUND', '결정을 찾을 수 없습니다.');
 
       const { rows } = await client.query<{ id: string }>(
         `INSERT INTO decision_snapshots (case_id, kind, payload_enc)
          VALUES ($1, 'card', $2) RETURNING id`,
-        [caseId, Buffer.from(JSON.stringify(input.payload), 'utf8')],
+        [caseId, this.crypto.encrypt(JSON.stringify(input.payload))],
       );
       await client.query(
         `INSERT INTO action_commitments (case_id, action_enc, review_date)
          VALUES ($1, $2, $3::date)`,
-        [caseId, Buffer.from(input.statement, 'utf8'), input.reviewDate],
+        [caseId, this.crypto.encrypt(input.statement), input.reviewDate],
       );
       return { card_id: rows[0].id, review_date: input.reviewDate };
     });
@@ -88,7 +92,7 @@ export class DecisionService {
       throw new ApiError('INVALID_STATE', '확정된 Decision Card가 없어 회고할 수 없습니다.');
     }
 
-    const enc = (v?: string) => (v === undefined ? null : Buffer.from(v, 'utf8'));
+    const enc = (v?: string) => this.crypto.encryptNullable(v);
     const { rows } = await this.db.query<{ id: string }>(
       `INSERT INTO outcome_reviews
          (case_id, snapshot_id, kind, went_well_enc, differed_enc, next_check_enc)

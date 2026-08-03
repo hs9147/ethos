@@ -15,3 +15,4 @@
 | [0009](0009-metrics-cross-boundary.md) | 지표는 집계 수치만 경계를 넘게 하고 상관은 애플리케이션에서 한다 | 채택 |
 | [0010](0010-vertex-ai-provider.md) | LLM 제공자는 Vertex AI로 하고 인증은 ADC에 맡긴다 | 대체됨(→ 0011) |
 | [0011](0011-gemini-publisher.md) | Vertex 호출은 Google 퍼블리셔의 generateContent로 하고 두 티어 모두 Flash Lite를 쓴다 | 채택 |
+| [0012](0012-field-encryption.md) | 필드 암호화는 AES-256-GCM으로 하고 데이터 키만 공급자 뒤에 둔다 | 채택 |

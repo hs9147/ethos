@@ -12,12 +12,12 @@ import { LogNotifier } from '../src/notifications/notifier.js';
 import { ExportService } from '../src/privacy/export.service.js';
 import { DeletionService } from '../src/privacy/deletion.service.js';
 import { CommunityService } from '../src/community/community.service.js';
-import { closeAll, community, core, createOrder, createQuestion, createUser } from './helpers.js';
+import { closeAll, community, core, createOrder, createQuestion, createUser, crypto } from './helpers.js';
 
 const credits = new CreditService(core);
-const decisions = new DecisionService(core);
-const memories = new MemoryService(core);
-const exports_ = new ExportService(core);
+const decisions = new DecisionService(core, crypto);
+const memories = new MemoryService(core, crypto);
+const exports_ = new ExportService(core, crypto);
 const communityService = new CommunityService(community);
 const deletion = new DeletionService(core, communityService);
 
@@ -41,7 +41,7 @@ async function userWithCommunity() {
   const { rows } = await core.query<{ community_member_id: string }>(
     `INSERT INTO community_member_map (user_id, display_name_enc)
      VALUES ($1, $2) RETURNING community_member_id`,
-    [userId, Buffer.from('익명', 'utf8')],
+    [userId, crypto.encrypt('익명')],
   );
   return { userId, tenantId, memberId: rows[0].community_member_id };
 }

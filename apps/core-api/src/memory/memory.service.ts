@@ -11,6 +11,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
+import { FieldCrypto, FieldCryptoToken } from '../crypto/field-crypto.js';
 import { LocalHashEmbedder, toVectorLiteral, type Embedder } from './embedder.js';
 
 /** 적용 범위. 기획서의 저장 승인 UI 선택지와 1:1 대응한다. */
@@ -45,6 +46,7 @@ export interface RecalledMemory {
 export class MemoryService {
   constructor(
     @Inject(CoreDb) private readonly db: CoreDb,
+    @Inject(FieldCryptoToken) private readonly crypto: FieldCrypto,
     private readonly embedder: Embedder = new LocalHashEmbedder(),
   ) {}
 
@@ -71,7 +73,7 @@ export class MemoryService {
       [
         userId,
         input.kind,
-        Buffer.from(input.summary, 'utf8'),
+        this.crypto.encrypt(input.summary),
         input.source,
         input.sourceSession ?? null,
         input.confidence ?? null,
@@ -144,7 +146,7 @@ export class MemoryService {
         [
           memoryId,
           userId,
-          Buffer.from(summary, 'utf8'),
+          this.crypto.encrypt(summary),
           changes.scope ?? null,
           changes.expiresAt === undefined ? null : (changes.expiresAt ?? ''),
         ],
@@ -186,7 +188,7 @@ export class MemoryService {
     );
     return rows.map(({ summary_enc, ...rest }) => ({
       ...rest,
-      summary: summary_enc.toString('utf8'),
+      summary: this.crypto.decrypt(summary_enc),
     }));
   }
 
@@ -215,7 +217,7 @@ export class MemoryService {
 
     return rows.map((r) => ({
       id: r.memory_id,
-      summary: r.summary_enc.toString('utf8'),
+      summary: this.crypto.decrypt(r.summary_enc),
       kind: r.kind,
       scope: r.scope,
       distance: r.distance,
@@ -251,6 +253,6 @@ export class MemoryService {
     );
     if (rows.length === 0) throw new ApiError('NOT_FOUND', '기억을 찾을 수 없습니다.');
     const { summary_enc, ...rest } = rows[0];
-    return { ...rest, summary: summary_enc.toString('utf8') };
+    return { ...rest, summary: this.crypto.decrypt(summary_enc) };
   }
 }

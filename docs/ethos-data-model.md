@@ -6,7 +6,9 @@
 
 - PK는 전부 `uuid` (`gen_random_uuid()`), 시간은 전부 `timestamptz`.
 - 공통 컬럼 `tenant_id`, `sensitivity_class`, `retention_until`, `provenance`, `created_by`, `created_at`, `deleted_at`은 본문에서 `-- 공통`으로 축약한다.
-- 암호화 표시 `enc`: KMS 봉투 암호화된 `bytea`. 평문 컬럼은 존재하지 않는다.
+- 암호화 표시 `enc`: 애플리케이션에서 AES-256-GCM으로 암호화한 `bytea`. 평문 컬럼은 존재하지 않는다.
+  형식은 `버전(1) || IV(12) || 태그(16) || 암호문`이며, 데이터 키는 시작할 때 한 번 풀린다 (ADR-0012).
+  **DB 안에서 `convert_from(..._enc, 'UTF8')`으로 읽을 수 없다** — 복호는 애플리케이션에서 한다.
 - 소프트 삭제(`deleted_at`)가 기본이고, 물리 파기는 보존 배치가 수행한다.
 
 ## 공통 타입

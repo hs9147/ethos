@@ -9,6 +9,7 @@ import { createHash, randomBytes, createHmac } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
+import { FieldCrypto, FieldCryptoToken } from '../crypto/field-crypto.js';
 import type { IdentityProvider } from './identity-provider.js';
 
 /** 세션 수명. 슬라이딩 만료로 활동 중에는 연장된다. */
@@ -26,7 +27,10 @@ export interface AuthContext {
 
 @Injectable()
 export class AuthService {
-  constructor(@Inject(CoreDb) private readonly db: CoreDb) {}
+  constructor(
+    @Inject(CoreDb) private readonly db: CoreDb,
+    @Inject(FieldCryptoToken) private readonly crypto: FieldCrypto,
+  ) {}
 
   /**
    * 로그인. 신원을 확인하고, 처음이면 계정을 만들고, 세션을 발급한다.
@@ -80,7 +84,7 @@ export class AuthService {
          VALUES ($1, $2, $3)
          ON CONFLICT (email_hash) DO UPDATE SET auth_provider = users.auth_provider
          RETURNING id`,
-        [hashEmail(email), Buffer.from(email, 'utf8'), provider],
+        [hashEmail(email), this.crypto.encrypt(email), provider],
       );
       const userId = users[0].id;
 
@@ -119,7 +123,7 @@ export class AuthService {
       await client.query(
         `INSERT INTO community_member_map (user_id, display_name_enc)
          VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING`,
-        [userId, Buffer.from('익명', 'utf8')],
+        [userId, this.crypto.encrypt('익명')],
       );
 
       return userId;

@@ -6,9 +6,9 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { AdminService } from '../src/admin/admin.service.js';
 import { CommunityService } from '../src/community/community.service.js';
-import { closeAll, community, core, createQuestion, createUser } from './helpers.js';
+import { closeAll, community, core, createQuestion, createUser, crypto } from './helpers.js';
 
-const admin = new AdminService(core, community);
+const admin = new AdminService(core, community, crypto);
 const communityService = new CommunityService(community);
 
 let day = 0;
@@ -118,7 +118,7 @@ describe('원문 열람', () => {
     const { userId, tenantId } = await createUser();
     const { rows: cases } = await core.query<{ id: string }>(
       `INSERT INTO decision_cases (tenant_id, created_by, title_enc) VALUES ($1, $2, $3) RETURNING id`,
-      [tenantId, userId, Buffer.from('열람 대상')],
+      [tenantId, userId, crypto.encrypt('열람 대상')],
     );
     const { rows: sessions } = await core.query<{ id: string }>(
       `INSERT INTO conversation_sessions (case_id, tenant_id, user_id, mode, retention_mode, fsm_state)
@@ -128,7 +128,7 @@ describe('원문 열람', () => {
     const { rows } = await core.query<{ id: string }>(
       `INSERT INTO messages (session_id, sender, content_enc, seq)
        VALUES ($1, 'user', $2, 1) RETURNING id`,
-      [sessions[0].id, Buffer.from('민감한 가족 이야기')],
+      [sessions[0].id, crypto.encrypt('민감한 가족 이야기')],
     );
     return { messageId: rows[0].id };
   }
@@ -184,7 +184,7 @@ describe('품질 대시보드', () => {
     const { userId, tenantId } = await createUser();
     const { rows: cases } = await core.query<{ id: string }>(
       `INSERT INTO decision_cases (tenant_id, created_by, title_enc) VALUES ($1, $2, $3) RETURNING id`,
-      [tenantId, userId, Buffer.from('집계 대상')],
+      [tenantId, userId, crypto.encrypt('집계 대상')],
     );
     const { rows: sessions } = await core.query<{ id: string }>(
       `INSERT INTO conversation_sessions (case_id, tenant_id, user_id, mode, retention_mode, fsm_state)
@@ -194,7 +194,7 @@ describe('품질 대시보드', () => {
     await core.query(
       `INSERT INTO question_events (session_id, stage, question_type, reason_enc, policy_rule, model_id, answered)
        VALUES ($1, 'framing', 'clarifying', $2, 'stage_order', 'mock', true)`,
-      [sessions[0].id, Buffer.from('집계 확인용')],
+      [sessions[0].id, crypto.encrypt('집계 확인용')],
     );
   }
 

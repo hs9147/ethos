@@ -18,19 +18,20 @@ import { QuestionService } from '../src/questions/question.service.js';
 import { MemoryService } from '../src/memory/memory.service.js';
 import { ExportService } from '../src/privacy/export.service.js';
 import { CommunityService } from '../src/community/community.service.js';
-import { closeAll, community, core, createOrder, createQuestion, createUser } from './helpers.js';
+import { closeAll, community, core, createOrder, createQuestion, createUser, crypto } from './helpers.js';
 
 const credits = new CreditService(core);
-const decisions = new DecisionService(core);
-const memories = new MemoryService(core);
-const exports_ = new ExportService(core);
+const decisions = new DecisionService(core, crypto);
+const memories = new MemoryService(core, crypto);
+const exports_ = new ExportService(core, crypto);
 const communityService = new CommunityService(community);
 const sessions = new SessionService(
   core,
   credits,
   new EphemeralBuffer(),
   new QuestionService(),
-  new MemoryService(core),
+  new MemoryService(core, crypto),
+  crypto,
 );
 
 let day = 0;

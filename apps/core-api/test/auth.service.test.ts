@@ -5,9 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { AuthService, REAUTH_WINDOW_MS } from '../src/auth/auth.service.js';
 import { DevIdentityProvider } from '../src/auth/identity-provider.js';
-import { closeAll, core } from './helpers.js';
+import { closeAll, core, crypto } from './helpers.js';
 
-const auth = new AuthService(core);
+const auth = new AuthService(core, crypto);
 const provider = new DevIdentityProvider();
 const email = () => `u-${randomUUID()}@example.com`;
 

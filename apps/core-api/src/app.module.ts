@@ -7,6 +7,8 @@
 import { Global, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { CommunityDb, CoreDb } from './db/db.service.js';
+import { FieldCrypto, FieldCryptoToken } from './crypto/field-crypto.js';
+import { LocalKeyProvider } from './crypto/key-provider.js';
 import { AuthService } from './auth/auth.service.js';
 import { AuthController } from './auth/auth.controller.js';
 import { AuthGuard } from './auth/auth.guard.js';
@@ -36,8 +38,16 @@ import { MetricsController } from './metrics/metrics.controller.js';
 
 @Global()
 @Module({
-  providers: [CoreDb, CommunityDb],
-  exports: [CoreDb, CommunityDb],
+  providers: [
+    CoreDb,
+    CommunityDb,
+    // 데이터 키는 시작할 때 한 번 푼다. 그래야 필드 암·복호가 동기 함수로 남는다.
+    {
+      provide: FieldCryptoToken,
+      useFactory: async () => new FieldCrypto(await new LocalKeyProvider().dataKey()),
+    },
+  ],
+  exports: [CoreDb, CommunityDb, FieldCryptoToken],
 })
 export class DbModule {}
 
@@ -63,13 +73,14 @@ export class DbModule {}
     // 질문 생성기는 환경에 따라 붙거나 빠진다. 없으면 검수된 폴백 질문만 나온다.
     {
       provide: SessionService,
-      inject: [CoreDb, CreditService, EphemeralBuffer, QuestionService, MemoryService],
+      inject: [CoreDb, CreditService, EphemeralBuffer, QuestionService, MemoryService, FieldCryptoToken],
       useFactory: (
         db: CoreDb,
         credits: CreditService,
         ephemeral: EphemeralBuffer,
         questions: QuestionService,
         memories: MemoryService,
+        crypto: FieldCrypto,
       ) =>
         new SessionService(
           db,
@@ -77,6 +88,7 @@ export class DbModule {}
           ephemeral,
           questions,
           memories,
+          crypto,
           undefined,
           createQuestionGenerator(),
         ),

@@ -22,17 +22,18 @@ import { ModelRouter } from '../src/llm/model-router.js';
 import { LlmQuestionGenerator } from '../src/llm/llm-question.generator.js';
 import { buildQuestionPrompt, SYSTEM_PROMPT } from '../src/llm/prompt.js';
 import { validateQuestion } from '../src/questions/validator.js';
-import { closeAll, community, core, createOrder, createQuestion, createUser } from './helpers.js';
+import { closeAll, community, core, createOrder, createQuestion, createUser, crypto } from './helpers.js';
 
 const credits = new CreditService(core);
-const decisions = new DecisionService(core);
+const decisions = new DecisionService(core, crypto);
 const communityService = new CommunityService(community);
 const sessions = new SessionService(
   core,
   credits,
   new EphemeralBuffer(),
   new QuestionService(),
-  new MemoryService(core),
+  new MemoryService(core, crypto),
+  crypto,
 );
 
 /** 시스템 규칙을 덮어쓰려는 시도들. */

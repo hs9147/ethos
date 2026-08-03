@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 import { loadEnvFile } from '@ethos/db';
 import { CommunityDb, CoreDb } from '../db/db.service.js';
 import { buildJobs, runJob } from './jobs.js';
+import { FieldCrypto } from '../crypto/field-crypto.js';
+import { LocalKeyProvider } from '../crypto/key-provider.js';
 
 loadEnvFile();
 
@@ -19,7 +21,8 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const core = new CoreDb();
   const community = new CommunityDb();
-  const jobs = buildJobs(core, community);
+  const crypto = new FieldCrypto(await new LocalKeyProvider().dataKey());
+  const jobs = buildJobs(core, community, crypto);
 
   try {
     if (args.includes('--list')) {

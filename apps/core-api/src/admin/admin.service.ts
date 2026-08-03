@@ -8,6 +8,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors.js';
 import { CommunityDb, CoreDb } from '../db/db.service.js';
+import { FieldCrypto, FieldCryptoToken } from '../crypto/field-crypto.js';
 
 export type ModerationAction = 'hide' | 'remove' | 'restore' | 'dismiss';
 
@@ -55,6 +56,7 @@ export class AdminService {
   constructor(
     @Inject(CoreDb) private readonly core: CoreDb,
     @Inject(CommunityDb) private readonly community: CommunityDb,
+    @Inject(FieldCryptoToken) private readonly crypto: FieldCrypto,
   ) {}
 
   /** 신고 큐. 처리되지 않은 것이 먼저다. */
@@ -160,7 +162,7 @@ export class AdminService {
     return {
       session_id: rows[0].session_id,
       sender: rows[0].sender,
-      content: rows[0].content_enc.toString('utf8'),
+      content: this.crypto.decrypt(rows[0].content_enc),
       created_at: rows[0].created_at,
     };
   }
@@ -182,7 +184,7 @@ export class AdminService {
     return rows.map((r) => ({
       operator_id: r.actor_id,
       action: r.action,
-      reason: r.reason?.toString('utf8') ?? null,
+      reason: this.crypto.decryptNullable(r.reason),
       at: r.created_at,
     }));
   }
@@ -366,7 +368,7 @@ export class AdminService {
     await this.core.query(
       `INSERT INTO audit_events (actor_id, actor_kind, action, object_kind, object_id, reason_enc)
        VALUES ($1, 'operator', $2, $3, $4, $5)`,
-      [operatorId, action, objectKind, objectId, reason ? Buffer.from(reason, 'utf8') : null],
+      [operatorId, action, objectKind, objectId, this.crypto.encryptNullable(reason)],
     );
   }
 }

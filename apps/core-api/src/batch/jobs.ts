@@ -17,6 +17,7 @@ import { AdminService } from '../admin/admin.service.js';
 import { DeletionService } from '../privacy/deletion.service.js';
 import { ExportService } from '../privacy/export.service.js';
 import { CommunityDb } from '../db/db.service.js';
+import type { FieldCrypto } from '../crypto/field-crypto.js';
 
 export interface JobResult {
   name: string;
@@ -32,14 +33,14 @@ export interface Job {
   run(): Promise<Record<string, unknown>>;
 }
 
-export function buildJobs(core: CoreDb, communityDb: CommunityDb): Job[] {
+export function buildJobs(core: CoreDb, communityDb: CommunityDb, crypto: FieldCrypto): Job[] {
   const credits = new CreditService(core);
-  const memories = new MemoryService(core);
-  const auth = new AuthService(core);
+  const memories = new MemoryService(core, crypto);
+  const auth = new AuthService(core, crypto);
   const reminders = new ReminderService(core);
-  const exports_ = new ExportService(core);
+  const exports_ = new ExportService(core, crypto);
   const deletion = new DeletionService(core, new CommunityService(communityDb));
-  const admin = new AdminService(core, communityDb);
+  const admin = new AdminService(core, communityDb, crypto);
 
   return [
     {

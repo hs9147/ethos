@@ -11,16 +11,17 @@ import { SessionService } from '../src/decisions/session.service.js';
 import { QuestionService } from '../src/questions/question.service.js';
 import { MemoryService } from '../src/memory/memory.service.js';
 import { RuleSafetyClassifier } from '../src/safety/safety.classifier.js';
-import { closeAll, core, createOrder, createUser } from './helpers.js';
+import { closeAll, core, createOrder, createUser, crypto } from './helpers.js';
 
 const credits = new CreditService(core);
-const decisions = new DecisionService(core);
+const decisions = new DecisionService(core, crypto);
 const sessions = new SessionService(
   core,
   credits,
   new EphemeralBuffer(),
   new QuestionService(),
-  new MemoryService(core),
+  new MemoryService(core, crypto),
+  crypto,
   new RuleSafetyClassifier(),
 );
 
@@ -230,7 +231,7 @@ describe('설명 패널', () => {
 
 describe('기억 연동', () => {
   it('승인된 기억은 질문 생성에 쓰이고 사용 이력이 남는다', async () => {
-    const memories = new MemoryService(core);
+    const memories = new MemoryService(core, crypto);
     const { userId, sessionId } = await startSession();
     const summary = '가족 관계를 보존하되 역할 책임은 분명히 한다';
     const candidate = await memories.propose(userId, {
@@ -255,7 +256,7 @@ describe('기억 연동', () => {
   });
 
   it('승인되지 않은 기억은 대화에서 쓰이지 않는다', async () => {
-    const memories = new MemoryService(core);
+    const memories = new MemoryService(core, crypto);
     const { userId, sessionId } = await startSession();
     const summary = '아직 승인하지 않은 추론 후보입니다';
     await memories.propose(userId, { kind: 'inference', summary, source: 'inference' });

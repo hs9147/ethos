@@ -10,6 +10,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
+import { FieldCrypto, FieldCryptoToken } from '../crypto/field-crypto.js';
 
 export interface ExportRecord {
   id: string;
@@ -22,7 +23,10 @@ export interface ExportRecord {
 
 @Injectable()
 export class ExportService {
-  constructor(@Inject(CoreDb) private readonly db: CoreDb) {}
+  constructor(
+    @Inject(CoreDb) private readonly db: CoreDb,
+    @Inject(FieldCryptoToken) private readonly crypto: FieldCrypto,
+  ) {}
 
   /** 내보내기 요청. 생성은 배치가 맡으므로 여기서는 자리만 만든다. */
   async request(userId: string): Promise<ExportRecord> {
@@ -57,7 +61,7 @@ export class ExportService {
     if (rows[0].expires_at <= new Date()) {
       throw new ApiError('INVALID_STATE', '내보내기가 만료되었습니다. 다시 요청해 주세요.');
     }
-    return JSON.parse(rows[0].payload_enc.toString('utf8'));
+    return JSON.parse(this.crypto.decrypt(rows[0].payload_enc));
   }
 
   /** 대기 중인 요청을 처리한다. 배치가 호출한다. */
@@ -71,7 +75,7 @@ export class ExportService {
     for (const row of rows) {
       try {
         const payload = await this.collect(row.user_id);
-        const encoded = Buffer.from(JSON.stringify(payload, null, 2), 'utf8');
+        const encoded = this.crypto.encrypt(JSON.stringify(payload, null, 2));
         await this.db.query(
           `UPDATE data_exports
               SET status = 'ready', payload_enc = $2, byte_size = $3, ready_at = now()
@@ -105,10 +109,11 @@ export class ExportService {
    * 저장된 원문이 없어 자연히 빠진다 (ADR-0006).
    */
   private async collect(userId: string): Promise<Record<string, unknown>> {
+    // 암호문은 DB가 풀 수 없다. bytea를 그대로 가져와 애플리케이션에서 복호한다 —
+    // 예전에는 convert_from(...)으로 DB에서 문자열로 바꿨는데, 그건 컬럼이 평문이라
+    // 가능했던 것이다.
     const decisions = await this.db.query<Record<string, unknown>>(
-      `SELECT c.id,
-              convert_from(c.title_enc, 'UTF8') AS title,
-              convert_from(coalesce(c.statement_enc, ''::bytea), 'UTF8') AS statement,
+      `SELECT c.id, c.title_enc, c.statement_enc,
               c.status::text, c.deadline, c.retention_mode::text, c.created_at
          FROM decision_cases c
         WHERE c.created_by = $1 AND c.deleted_at IS NULL
@@ -117,7 +122,7 @@ export class ExportService {
     );
 
     const cards = await this.db.query<Record<string, unknown>>(
-      `SELECT s.case_id, s.kind, convert_from(s.payload_enc, 'UTF8') AS payload, s.created_at
+      `SELECT s.case_id, s.kind, s.payload_enc, s.created_at
          FROM decision_snapshots s
          JOIN decision_cases c ON c.id = s.case_id
         WHERE c.created_by = $1 AND c.deleted_at IS NULL
@@ -126,11 +131,7 @@ export class ExportService {
     );
 
     const reviews = await this.db.query<Record<string, unknown>>(
-      `SELECT r.case_id, r.kind,
-              convert_from(coalesce(r.went_well_enc, ''::bytea), 'UTF8') AS went_well,
-              convert_from(coalesce(r.differed_enc, ''::bytea), 'UTF8') AS differed,
-              convert_from(coalesce(r.next_check_enc, ''::bytea), 'UTF8') AS next_check,
-              r.reviewed_at
+      `SELECT r.case_id, r.kind, r.went_well_enc, r.differed_enc, r.next_check_enc, r.reviewed_at
          FROM outcome_reviews r
          JOIN decision_cases c ON c.id = r.case_id
         WHERE c.created_by = $1 AND r.deleted_at IS NULL
@@ -139,7 +140,7 @@ export class ExportService {
     );
 
     const memories = await this.db.query<Record<string, unknown>>(
-      `SELECT id, kind, convert_from(summary_enc, 'UTF8') AS summary, scope,
+      `SELECT id, kind, summary_enc, scope,
               status::text, source, approved_at, used_count, created_at
          FROM memory_items WHERE user_id = $1 AND deleted_at IS NULL
         ORDER BY created_at`,
@@ -147,7 +148,7 @@ export class ExportService {
     );
 
     const messages = await this.db.query<Record<string, unknown>>(
-      `SELECT m.session_id, m.sender, convert_from(m.content_enc, 'UTF8') AS content, m.created_at
+      `SELECT m.session_id, m.sender, m.content_enc, m.created_at
          FROM messages m
          JOIN conversation_sessions s ON s.id = m.session_id
         WHERE s.user_id = $1
@@ -171,13 +172,32 @@ export class ExportService {
       exported_at: new Date().toISOString(),
       format_version: 1,
       note: '커뮤니티 답변은 별도 저장소에 있어 이 파일에 포함되지 않습니다.',
-      decisions: decisions.rows,
-      decision_cards: cards.rows,
-      reviews: reviews.rows,
-      memories: memories.rows,
-      conversations: messages.rows,
+      decisions: this.decode(decisions.rows, { title_enc: 'title', statement_enc: 'statement' }),
+      decision_cards: this.decode(cards.rows, { payload_enc: 'payload' }),
+      reviews: this.decode(reviews.rows, {
+        went_well_enc: 'went_well',
+        differed_enc: 'differed',
+        next_check_enc: 'next_check',
+      }),
+      memories: this.decode(memories.rows, { summary_enc: 'summary' }),
+      conversations: this.decode(messages.rows, { content_enc: 'content' }),
       credit_transactions: credits.rows,
       consents: consents.rows,
     };
+  }
+
+  /** `_enc` 컬럼을 복호해 읽을 수 있는 이름으로 바꾼다. 암호문은 결과에 남기지 않는다. */
+  private decode(
+    rows: Array<Record<string, unknown>>,
+    fields: Record<string, string>,
+  ): Array<Record<string, unknown>> {
+    return rows.map((row) => {
+      const out: Record<string, unknown> = { ...row };
+      for (const [column, name] of Object.entries(fields)) {
+        delete out[column];
+        out[name] = this.crypto.decryptNullable(row[column] as Buffer | null);
+      }
+      return out;
+    });
   }
 }
