@@ -18,7 +18,7 @@ import { QuestionService, type Issued, type QuestionGenerator } from '../questio
 import { deserialize, halt, serialize, type FsmState } from '../questions/fsm.js';
 import { RuleSafetyClassifier, type SafetyClassifier } from '../safety/safety.classifier.js';
 import { MemoryService } from '../memory/memory.service.js';
-import { EphemeralBuffer } from './ephemeral.buffer.js';
+import { EphemeralStoreToken, type EphemeralStore } from './ephemeral.buffer.js';
 
 /** FSM의 시작 단계. 안전 확인이 언제나 첫 관문이다 (ADR-0004). */
 export const INITIAL_STAGE = 'safety_check';
@@ -43,7 +43,7 @@ export class SessionService {
   constructor(
     @Inject(CoreDb) private readonly db: CoreDb,
     @Inject(CreditService) private readonly credits: CreditService,
-    @Inject(EphemeralBuffer) private readonly ephemeral: EphemeralBuffer,
+    @Inject(EphemeralStoreToken) private readonly ephemeral: EphemeralStore,
     @Inject(QuestionService) private readonly questions: QuestionService,
     @Inject(MemoryService) private readonly memories: MemoryService,
     @Inject(FieldCryptoToken) private readonly crypto: FieldCrypto,

@@ -18,7 +18,7 @@ import { Reflector } from '@nestjs/core';
 import type { Response } from 'express';
 import { ApiError } from './errors.js';
 import type { AuthedRequest } from '../auth/auth.guard.js';
-import { InMemoryRateLimitStore, type RateLimitStore } from './rate-limit.store.js';
+import { InMemoryRateLimitStore, RateLimitStoreToken, type RateLimitStore } from './rate-limit.store.js';
 
 const RATE_LIMIT_KEY = 'ethos:rate-limit';
 
@@ -44,7 +44,7 @@ export const LIMITS = {
 export class RateLimitGuard implements CanActivate {
   constructor(
     @Inject(Reflector) private readonly reflector: Reflector,
-    private readonly store: RateLimitStore = new InMemoryRateLimitStore(),
+    @Inject(RateLimitStoreToken) private readonly store: RateLimitStore = new InMemoryRateLimitStore(),
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {

@@ -16,7 +16,12 @@ import { CreditService } from './credits/credit.service.js';
 import { CreditController } from './credits/credit.controller.js';
 import { DecisionService } from './decisions/decision.service.js';
 import { SessionService } from './decisions/session.service.js';
-import { EphemeralBuffer } from './decisions/ephemeral.buffer.js';
+import {
+  EphemeralBuffer,
+  EphemeralStoreToken,
+  RedisEphemeralBuffer,
+  type EphemeralStore,
+} from './decisions/ephemeral.buffer.js';
 import { DecisionController } from './decisions/decision.controller.js';
 import { SessionController } from './decisions/session.controller.js';
 import { QuestionService } from './questions/question.service.js';
@@ -33,6 +38,12 @@ import { AdminService } from './admin/admin.service.js';
 import { AdminController } from './admin/admin.controller.js';
 import { OperatorGuard } from './admin/operator.guard.js';
 import { RateLimitGuard } from './common/rate-limit.guard.js';
+import {
+  InMemoryRateLimitStore,
+  RateLimitStoreToken,
+  RedisRateLimitStore,
+} from './common/rate-limit.store.js';
+import { redisClient } from './common/redis.js';
 import { MetricsService } from './metrics/metrics.service.js';
 import { MetricsController } from './metrics/metrics.controller.js';
 
@@ -73,11 +84,11 @@ export class DbModule {}
     // 질문 생성기는 환경에 따라 붙거나 빠진다. 없으면 검수된 폴백 질문만 나온다.
     {
       provide: SessionService,
-      inject: [CoreDb, CreditService, EphemeralBuffer, QuestionService, MemoryService, FieldCryptoToken],
+      inject: [CoreDb, CreditService, EphemeralStoreToken, QuestionService, MemoryService, FieldCryptoToken],
       useFactory: (
         db: CoreDb,
         credits: CreditService,
-        ephemeral: EphemeralBuffer,
+        ephemeral: EphemeralStore,
         questions: QuestionService,
         memories: MemoryService,
         crypto: FieldCrypto,
@@ -93,7 +104,22 @@ export class DbModule {}
           createQuestionGenerator(),
         ),
     },
-    EphemeralBuffer,
+    // 인스턴스가 여러 개일 때 프로세스 밖에 있어야 하는 상태 둘. REDIS_URL이 없으면
+    // 인메모리로 떨어지고, production에서는 redisClient()가 기동을 거부한다.
+    {
+      provide: EphemeralStoreToken,
+      useFactory: () => {
+        const redis = redisClient();
+        return redis ? new RedisEphemeralBuffer(redis) : new EphemeralBuffer();
+      },
+    },
+    {
+      provide: RateLimitStoreToken,
+      useFactory: () => {
+        const redis = redisClient();
+        return redis ? new RedisRateLimitStore(redis) : new InMemoryRateLimitStore();
+      },
+    },
     CommunityService,
     ReminderService,
     ExportService,

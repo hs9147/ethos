@@ -125,11 +125,14 @@ Core와 Community는 운영에서 **별도 인스턴스**다(ADR-0003). 로컬�
 
 ```bash
 docker compose up -d            # 저장소 루트의 docker-compose.yml
-docker compose ps               # 두 컨테이너가 healthy인지 확인
+docker compose ps               # 세 컨테이너가 healthy인지 확인
 
 export CORE_DATABASE_URL="postgres://postgres:dev@127.0.0.1:55432/ethos_core"
 export COMMUNITY_DATABASE_URL="postgres://postgres:dev@127.0.0.1:55433/ethos_community"
 ```
+
+DB 둘과 함께 Redis도 뜬다(비기억 버퍼·속도 제한, ADR-0013). `.env`의 `REDIS_URL`
+주석을 풀면 쓰인다 — 없으면 인메모리로 돌지만, 그 상태로는 `redis.test.ts`가 건너뛰어진다.
 
 `psql`이 필요하면 컨테이너 것을 쓰거나(`docker exec -it ethos-core-db psql -U postgres`),
 macOS에서는 `brew install libpq` 후 PATH에 추가한다.
@@ -199,7 +202,7 @@ Windows 네이티브 PostgreSQL에 pgvector를 넣으려면 MSVC로 직접 빌�
 winget install Docker.DockerDesktop     # WSL2 백엔드 사용
 # Docker Desktop을 실행해 엔진이 뜬 것을 확인한 뒤
 docker compose up -d
-docker compose ps                       # 두 컨테이너가 healthy인지 확인
+docker compose ps                       # 세 컨테이너가 healthy인지 확인
 ```
 
 연결 문자열은 방법 A와 같다. `psql`은 컨테이너 것을 쓴다.

@@ -8,17 +8,32 @@
  * 테스트·로컬에서는 인메모리 구현을 쓴다. 어느 쪽이든 Core DB에는 닿지 않는다.
  */
 import { Injectable } from '@nestjs/common';
+import type Redis from 'ioredis';
 
 export interface BufferedMessage {
   sender: string;
   content: string;
 }
 
+/**
+ * 비기억 버퍼 경계.
+ *
+ * 인스턴스가 여러 개면 인메모리 Map으로는 세션이 갈린다 — 1번 인스턴스에 쌓인 대화를
+ * 2번 인스턴스가 못 읽는다. 운영에서는 Redis 구현을 쓴다.
+ */
+export interface EphemeralStore {
+  append(sessionId: string, sender: string, content: string): Promise<void>;
+  read(sessionId: string): Promise<BufferedMessage[]>;
+  purge(sessionId: string): Promise<void>;
+}
+
+export const EphemeralStoreToken = Symbol('EphemeralStore');
+
 /** 기본 TTL 24시간. 세션 종료 호출이 유실돼도 하루 안에 사라진다. */
 export const EPHEMERAL_TTL_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
-export class EphemeralBuffer {
+export class EphemeralBuffer implements EphemeralStore {
   private readonly store = new Map<string, { messages: BufferedMessage[]; expiresAt: number }>();
 
   constructor(private readonly ttlMs = EPHEMERAL_TTL_MS) {}
@@ -59,5 +74,43 @@ export class EphemeralBuffer {
       return undefined;
     }
     return entry;
+  }
+}
+
+/**
+ * Redis 비기억 버퍼.
+ *
+ * 리스트 하나에 메시지를 밀어 넣고 매번 TTL을 다시 건다. **영속화가 켜진 인스턴스를
+ * 쓰면 안 된다** — 비기억 모드의 약속은 원문이 디스크에 남지 않는 것이고, RDB/AOF가
+ * 켜져 있으면 그 약속이 깨진다 (ADR-0006). 배포 시 `save ''`와 `appendonly no`를 확인한다.
+ */
+export class RedisEphemeralBuffer implements EphemeralStore {
+  constructor(
+    private readonly redis: Redis,
+    private readonly ttlMs = EPHEMERAL_TTL_MS,
+    private readonly prefix = 'eph:',
+  ) {}
+
+  async append(sessionId: string, sender: string, content: string): Promise<void> {
+    const key = this.key(sessionId);
+    // TTL은 마지막 메시지 기준으로 미뤄진다. 대화가 이어지는 동안 사라지면 안 된다.
+    await this.redis
+      .multi()
+      .rpush(key, JSON.stringify({ sender, content }))
+      .pexpire(key, this.ttlMs)
+      .exec();
+  }
+
+  async read(sessionId: string): Promise<BufferedMessage[]> {
+    const raw = await this.redis.lrange(this.key(sessionId), 0, -1);
+    return raw.map((item) => JSON.parse(item) as BufferedMessage);
+  }
+
+  async purge(sessionId: string): Promise<void> {
+    await this.redis.del(this.key(sessionId));
+  }
+
+  private key(sessionId: string): string {
+    return `${this.prefix}${sessionId}`;
   }
 }

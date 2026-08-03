@@ -42,6 +42,22 @@ services:
       timeout: 5s
       retries: 10
 
+  # 비기억 버퍼와 속도 제한 카운터 (ADR-0013).
+  # **영속화를 끈 채로 띄운다.** 비기억 모드의 약속은 원문이 디스크에 남지 않는
+  # 것이므로(ADR-0006), RDB·AOF가 켜져 있으면 그 약속이 조용히 깨진다.
+  # 볼륨을 붙이지 않은 것도 같은 이유다.
+  redis:
+    image: redis:7-alpine
+    container_name: ethos-redis
+    command: ['redis-server', '--save', '', '--appendonly', 'no']
+    ports:
+      - '56379:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes:
   core-data:
   community-data:

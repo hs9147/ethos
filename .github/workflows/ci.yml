@@ -39,9 +39,21 @@ jobs:
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 10
 
+      # 비기억 버퍼와 속도 제한 카운터가 붙는다 (ADR-0013).
+      # 서비스 컨테이너에는 command를 줄 수 없어 기본 설정으로 뜬다 — CI에서는
+      # 디스크에 남든 상관없지만, **운영에서는 영속화를 반드시 끈다**(배포 체크리스트).
+      redis:
+        image: redis:7-alpine
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+        ports: ['6379:6379']
+
     env:
       CORE_DATABASE_URL: postgres://postgres:ci@127.0.0.1:55432/ethos_core
       COMMUNITY_DATABASE_URL: postgres://postgres:ci@127.0.0.1:55433/ethos_community
+      # 설정하지 않으면 Redis 테스트가 조용히 건너뛰어진다. 돌지 않는 테스트는 없는 것과 같다.
+      REDIS_URL: redis://127.0.0.1:6379
 
     steps:
       - uses: actions/checkout@v4
