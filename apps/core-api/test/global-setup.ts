@@ -3,6 +3,9 @@
  * credit_products는 마이그레이션이 심는 기준 데이터이므로 건드리지 않는다.
  */
 import pg from 'pg';
+import { loadEnvFile } from '@ethos/db';
+
+loadEnvFile();
 
 async function truncate(connectionString: string | undefined, sql: string): Promise<void> {
   if (!connectionString) throw new Error('database url is not set for tests');

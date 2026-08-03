@@ -8,6 +8,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { loadEnvFile } from './env.js';
+
+loadEnvFile();
 
 const here = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_ROOT = join(here, '..', 'migrations');

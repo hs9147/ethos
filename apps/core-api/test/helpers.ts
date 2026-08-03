@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import { loadEnvFile } from '@ethos/db';
 import { CommunityDb, CoreDb } from '../src/db/db.service.js';
+
+// 테스트 워커는 별도 프로세스라 globalSetup에서 올린 값이 오지 않는다. 여기서 직접 올린다.
+loadEnvFile();
 
 /**
  * 테스트는 **소유자 권한**으로 붙는다.

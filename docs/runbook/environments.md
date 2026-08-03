@@ -122,18 +122,13 @@ sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D /var/lib/postgresql/ethos/
 # 3. 데이터베이스 생성 (ADR-0003: 두 저장소는 분리된다)
 psql -h 127.0.0.1 -p 55432 -U postgres -c "CREATE DATABASE ethos_core;" -c "CREATE DATABASE ethos_community;"
 
-# 4. 의존성과 환경 변수
+# 4. 의존성과 설정
 pnpm install
-cp apps/core-api/.env.example apps/core-api/.env   # 필요 시 값 수정
-export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
-export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
+cp .env.example .env    # 저장소 루트. 포트를 55432로 맞춘다
+                        # 앱 연결(*_APP_DATABASE_URL)은 사용자만 ethos_app으로 바꾼 것이다
 
 # 5. 마이그레이션 (소유자 권한)
 pnpm db:migrate
-
-# 5-1. 앱 연결은 ethos_app으로. 운영과 같은 권한에서 개발하기 위해서다.
-export CORE_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_core"
-export COMMUNITY_APP_DATABASE_URL="postgres://ethos_app@127.0.0.1:55432/ethos_community"
 
 # 6. 테스트 (실제 DB에 붙는다. 시작 시 데이터를 비운다)
 pnpm --filter @ethos/core-api test

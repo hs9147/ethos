@@ -9,8 +9,11 @@
  * 한 잡이 실패해도 나머지는 계속 돈다.
  */
 import { fileURLToPath } from 'node:url';
+import { loadEnvFile } from '@ethos/db';
 import { CommunityDb, CoreDb } from '../db/db.service.js';
 import { buildJobs, runJob } from './jobs.js';
+
+loadEnvFile();
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);

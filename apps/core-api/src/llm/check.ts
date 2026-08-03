@@ -8,11 +8,16 @@
  * 설정, 자격증명, 호출. 셋의 대응 방법이 서로 다르기 때문이다.
  */
 import { GoogleAuth } from 'google-auth-library';
+import { loadEnvFile } from '@ethos/db';
 import { VertexLlmClient } from './vertex.client.js';
+
+loadEnvFile();
 
 async function main(): Promise<void> {
   const projectId = process.env.VERTEX_PROJECT_ID;
-  const region = process.env.VERTEX_REGION ?? 'us-east5';
+  // 기본값은 llm.module.ts와 반드시 같아야 한다. 다르면 점검이 통과한 리전과
+  // 애플리케이션이 실제로 부르는 리전이 어긋나 "점검은 되는데 앱은 안 되는" 상황이 된다.
+  const region = process.env.VERTEX_REGION ?? 'global';
   const modelId = process.env.VERTEX_MODEL_LARGE;
 
   if (!projectId || !modelId) {

@@ -11,7 +11,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { loadEnvFile } from '@ethos/db';
 import { CommunityDb, CoreDb } from '../db/db.service.js';
+
+loadEnvFile();
 import { AuthService } from '../auth/auth.service.js';
 import { DevIdentityProvider } from '../auth/identity-provider.js';
 
