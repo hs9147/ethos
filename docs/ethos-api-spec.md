@@ -121,7 +121,15 @@
 
 ### `POST /v1/sessions/{id}/checkpoint` — 중간 요약 확정
 
-사용자가 중간 요약을 확인·수정하면 `decision_snapshots(kind='checkpoint')`로 고정한다.
+`{ "summary": "..." }` — 사용자가 확인·수정한 요약. 비우면 확인만 한 것으로 본다.
+`decision_snapshots(kind='checkpoint')`로 고정하고 **다음 지시를 함께 돌려준다**
+(응답 형태는 `/answers`와 같다).
+
+요약이 나오면 답할 질문이 없어 `/answers`를 부를 수 없다. 이 호출이 그 자리를 맡는다.
+**직전에 나간 것이 중간 요약일 때만 받는다** — 질문이 떠 있는데 부르면 그 질문을
+건너뛰게 되고, 사용자는 답한 적 없는 질문이 지나간 것을 알 수 없다 (`409 INVALID_STATE`).
+
+비기억 세션에서는 스냅샷을 남기지 않는다 (ADR-0006).
 
 ### `POST /v1/sessions/{id}/end` — 세션 종료
 

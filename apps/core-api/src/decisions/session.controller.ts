@@ -10,6 +10,11 @@ import { Auth, type AuthContext } from '../auth/auth.guard.js';
 import { LIMITS, RateLimit } from '../common/rate-limit.guard.js';
 import { SessionService } from './session.service.js';
 
+const checkpointSchema = z.object({
+  /** 사용자가 확인·수정한 요약. 비우면 확인만 한 것으로 본다. */
+  summary: z.string().max(2000).default(''),
+});
+
 const answerSchema = z.object({
   answer: z.string().min(1).max(4000),
   skipped: z.boolean().default(false),
@@ -37,6 +42,20 @@ export class SessionController {
       throw new ApiError('VALIDATION_FAILED', '답변 형식이 올바르지 않습니다.');
     }
     return this.sessions.answer(sessionId, auth.userId, parsed.data.answer);
+  }
+
+  /** 중간 요약 확정. 요약이 걸려 있을 때만 받는다. */
+  @Post(':id/checkpoint')
+  async checkpoint(
+    @Auth() auth: AuthContext,
+    @Param('id') sessionId: string,
+    @Body() body: unknown,
+  ) {
+    const parsed = checkpointSchema.safeParse(body ?? {});
+    if (!parsed.success) {
+      throw new ApiError('VALIDATION_FAILED', '요약 형식이 올바르지 않습니다.');
+    }
+    return this.sessions.checkpoint(sessionId, auth.userId, parsed.data.summary);
   }
 
   @Get(':id/explanation')

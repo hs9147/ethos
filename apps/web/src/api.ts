@@ -113,6 +113,9 @@ export const api = {
       { 'idempotency-key': idempotencyKey },
     ),
   openSession: (sessionId: string) => post<Turn>(`/v1/sessions/${sessionId}/open`),
+  /** 중간 요약 확정. 요약이 걸려 있을 때만 받는다. */
+  checkpoint: (sessionId: string, summary: string) =>
+    post<Turn>(`/v1/sessions/${sessionId}/checkpoint`, { summary }),
   answer: (sessionId: string, answer: string) =>
     post<Turn>(`/v1/sessions/${sessionId}/answers`, { answer }),
   explanation: (sessionId: string) =>

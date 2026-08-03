@@ -180,6 +180,60 @@ export class SessionService {
   /**
    * 세션의 첫 질문. 시작 직후 사용자의 답변 없이 한 번 호출한다.
    */
+  /**
+   * 중간 요약 확정 (API 명세 "중간 요약 확정").
+   *
+   * 요약이 나오면 사용자에게 답할 질문이 없다. 그래서 `answer`로는 대화를 이어갈 수
+   * 없고, 이 호출이 그 자리를 맡는다 — 사용자가 요약을 확인(하고 필요하면 고쳐서)
+   * 넘기면 스냅샷으로 고정하고 다음 지시를 내준다.
+   *
+   * **요약을 고칠 수 있게 한 이유:** 요약이 틀린 채로 굳으면 이후 질문이 그 위에
+   * 쌓인다. 사용자가 바로잡을 수 있어야 한다.
+   *
+   * 비기억 세션에서는 스냅샷을 남기지 않는다 — 대화 원문을 저장하지 않기로 한 약속에
+   * 요약도 포함된다 (ADR-0006).
+   */
+  async checkpoint(sessionId: string, userId: string, summary: string): Promise<AnswerResult> {
+    const session = await this.load(sessionId, userId);
+    if (session.ended_at) throw new ApiError('INVALID_STATE', '이미 종료된 세션입니다.');
+
+    const state = deserialize(session.fsm_state, session.mode);
+    // **직전에 나간 것이 중간 요약일 때만** 받는다. 질문이 떠 있는데 부르면 그 질문을
+    // 건너뛰게 되고, 사용자는 답한 적 없는 질문이 지나간 것을 알 방법이 없다.
+    //
+    // FSM은 요약을 낸 직후 `sinceSummary`를 0으로 되돌리고, 질문을 낼 때는 1 이상으로
+    // 올린다. 따라서 이 조건이 "마지막으로 나간 것이 요약"과 정확히 같다.
+    // 세션 첫 호출도 sinceSummary가 0이므로 totalAsked로 갈라낸다.
+    if (state.sinceSummary !== 0 || state.totalAsked === 0) {
+      throw new ApiError('INVALID_STATE', '지금은 확정할 중간 요약이 없습니다.');
+    }
+
+    if (session.retention_mode === 'standard') {
+      await this.db.query(
+        `INSERT INTO decision_snapshots (case_id, kind, payload_enc) VALUES ($1, 'checkpoint', $2)`,
+        [session.case_id, this.crypto.encrypt(JSON.stringify({ summary, stage: state.stage }))],
+      );
+    }
+
+    const asked = await this.askedQuestions(sessionId, session.retention_mode);
+    const { issued, state: nextState } = await this.questions.issue(
+      state,
+      { askedTexts: asked },
+      this.generator,
+    );
+
+    if (issued.kind === 'question') {
+      await this.writeMessage(sessionId, session.retention_mode, 'ethos', issued.text);
+      await this.recordQuestionEvent(sessionId, session.retention_mode, issued);
+    }
+    await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
+      sessionId,
+      serialize(nextState),
+    ]);
+
+    return { issued, progress: { stage: nextState.stage, asked: nextState.totalAsked } };
+  }
+
   async openingQuestion(sessionId: string, userId: string): Promise<AnswerResult> {
     const session = await this.load(sessionId, userId);
     const state = deserialize(session.fsm_state, session.mode);
@@ -353,12 +407,13 @@ export class SessionService {
   private async load(sessionId: string, userId: string) {
     const { rows } = await this.db.query<{
       id: string;
+      case_id: string;
       mode: SessionMode;
       retention_mode: 'standard' | 'ephemeral';
       fsm_state: string;
       ended_at: Date | null;
     }>(
-      `SELECT id, mode, retention_mode, fsm_state, ended_at
+      `SELECT id, case_id, mode, retention_mode, fsm_state, ended_at
          FROM conversation_sessions WHERE id = $1 AND user_id = $2`,
       [sessionId, userId],
     );

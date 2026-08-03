@@ -272,3 +272,95 @@ describe('기억 연동', () => {
     expect(rows[0].memory_used).toHaveLength(0);
   });
 });
+
+/**
+ * 중간 요약 확정 (API 명세 "중간 요약 확정").
+ *
+ * 이 엔드포인트가 없으면 요약이 나온 순간 대화가 막힌다 — 답할 질문이 없어
+ * `answer`를 부를 수 없기 때문이다. 웹 프로토타입을 만들다 드러난 공백이다.
+ */
+describe('중간 요약 확정', () => {
+  /** 요약이 걸릴 때까지 답한다. */
+  async function untilSummary(): Promise<{ userId: string; sessionId: string }> {
+    const { userId, sessionId } = await startSession('deep');
+    await sessions.openingQuestion(sessionId, userId);
+
+    for (let i = 0; i < 20; i += 1) {
+      const turn = await sessions.answer(sessionId, userId, `${i + 1}번째 답변입니다.`);
+      if (turn.issued.kind === 'interim_summary') return { userId, sessionId };
+      if (turn.issued.kind === 'complete') break;
+    }
+    throw new Error('중간 요약이 나오지 않았다');
+  }
+
+  it('요약을 확정하면 다음 질문이 나온다', async () => {
+    const { userId, sessionId } = await untilSummary();
+
+    const turn = await sessions.checkpoint(sessionId, userId, '지금까지 확인된 것을 정리했다');
+
+    expect(turn.issued.kind).toBe('question');
+  });
+
+  it('요약이 스냅샷으로 고정된다', async () => {
+    const { userId, sessionId } = await untilSummary();
+
+    await sessions.checkpoint(sessionId, userId, '권한 위임 범위가 쟁점이다');
+
+    const { rows } = await core.query<{ payload_enc: Buffer }>(
+      `SELECT s.payload_enc FROM decision_snapshots s
+         JOIN conversation_sessions c ON c.case_id = s.case_id
+        WHERE c.id = $1 AND s.kind = 'checkpoint'`,
+      [sessionId],
+    );
+    expect(rows).toHaveLength(1);
+    expect(crypto.decrypt(rows[0].payload_enc)).toContain('권한 위임 범위가 쟁점이다');
+  });
+
+  it('요약이 걸려 있지 않으면 거부한다', async () => {
+    // 질문이 떠 있는데 확정하면 그 질문을 건너뛰게 된다. 사용자는 답한 적 없는
+    // 질문이 지나간 것을 알 방법이 없으므로 막는다.
+    const { userId, sessionId } = await startSession('deep');
+    await sessions.openingQuestion(sessionId, userId);
+
+    await expect(sessions.checkpoint(sessionId, userId, '아무 요약')).rejects.toMatchObject({
+      code: 'INVALID_STATE',
+    });
+  });
+
+  it('남의 세션은 확정할 수 없다', async () => {
+    const { sessionId } = await untilSummary();
+    const attacker = await createUser();
+
+    await expect(
+      sessions.checkpoint(sessionId, attacker.userId, '가로채기'),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('비기억 세션은 요약을 저장하지 않는다', async () => {
+    // 대화 원문을 저장하지 않기로 한 약속에 요약도 포함된다 (ADR-0006).
+    const { userId, tenantId } = await createUser();
+    const orderId = await createOrder(userId);
+    await credits.recordPurchase(userId, orderId, 30, `buy-${randomUUID()}`);
+    const decision = await decisions.create(userId, tenantId, '민감한 결정', 'ephemeral');
+    const started = await sessions.start(userId, decision.id, 'deep', `s-${randomUUID()}`);
+    await sessions.openingQuestion(started.session_id, userId);
+
+    let reached = false;
+    for (let i = 0; i < 20; i += 1) {
+      const turn = await sessions.answer(started.session_id, userId, `${i + 1}번째 답변입니다.`);
+      if (turn.issued.kind === 'interim_summary') {
+        reached = true;
+        break;
+      }
+    }
+    expect(reached).toBe(true);
+
+    await sessions.checkpoint(started.session_id, userId, '남으면 안 되는 요약');
+
+    const { rows } = await core.query(
+      `SELECT 1 FROM decision_snapshots WHERE case_id = $1 AND kind = 'checkpoint'`,
+      [decision.id],
+    );
+    expect(rows).toHaveLength(0);
+  });
+});

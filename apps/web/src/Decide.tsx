@@ -43,6 +43,7 @@ export function Decide({ onBalanceChange }: { onBalanceChange: (balance: number)
   const [showReason, setShowReason] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checkpointText, setCheckpointText] = useState('');
   const [statement, setStatement] = useState('');
   const [committed, setCommitted] = useState(false);
 
@@ -99,20 +100,19 @@ export function Decide({ onBalanceChange }: { onBalanceChange: (balance: number)
   }
 
   /**
-   * 중간 요약 다음으로 넘어간다.
+   * 중간 요약을 확정하고 다음으로 넘어간다.
    *
-   * 요약이 오면 답할 질문이 없으므로 `answers`를 부를 수 없다. API 명세에는
-   * `POST /v1/sessions/{id}/checkpoint`가 있지만 **아직 구현되지 않았다** — 그때까지는
-   * `open`이 현재 상태에서 다음 지시를 내주는 성질을 쓴다.
-   *
-   * 요약 직후에만 안전하다. 질문이 떠 있을 때 부르면 그 질문을 건너뛴다.
+   * 요약이 오면 답할 질문이 없으므로 `answers`를 부를 수 없다. 이 호출이 그 자리를
+   * 맡는다 — 사용자가 요약을 고쳤다면 고친 문장이 스냅샷으로 남는다.
    */
-  async function advance() {
+  async function confirmCheckpoint() {
     if (!sessionId) return;
     setBusy(true);
+    setError(null);
     try {
-      const turn = await api.openSession(sessionId);
+      const turn = await api.checkpoint(sessionId, checkpointText.trim());
       setCurrent(turn.issued);
+      setCheckpointText('');
     } catch (err) {
       setError(messageFor(err));
     } finally {
@@ -228,7 +228,16 @@ export function Decide({ onBalanceChange }: { onBalanceChange: (balance: number)
       {current?.kind === 'interim_summary' ? (
         <>
           <p data-testid="interim">지금까지 드러난 것을 한 번 정리하고 갑니다.</p>
-          <button type="button" disabled={busy} onClick={() => void advance()}>
+          <p className="meta">
+            여기까지 정리된 것을 적어 두면 이후 질문이 그 위에서 이어집니다. 비워 두고
+            넘어가도 됩니다.
+          </p>
+          <textarea
+            aria-label="중간 정리"
+            value={checkpointText}
+            onChange={(e) => setCheckpointText(e.target.value)}
+          />
+          <button type="button" disabled={busy} onClick={() => void confirmCheckpoint()}>
             계속
           </button>
         </>
