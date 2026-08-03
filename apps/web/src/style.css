@@ -1,0 +1,20 @@
+/* 흐름을 확인하기 위한 최소 스타일. 디자인은 사용성 테스트 이후에 붙인다. */
+:root { color-scheme: light dark; }
+body { font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif; line-height: 1.6; margin: 0; }
+main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+h1 { font-size: 1.25rem; }
+h2 { font-size: 1.05rem; margin-top: 2rem; }
+nav { display: flex; gap: .5rem; margin: 1rem 0; }
+nav button[aria-current='true'] { font-weight: 700; text-decoration: underline; }
+form { display: flex; flex-direction: column; gap: .5rem; margin: 1rem 0; }
+input, textarea { padding: .5rem; font: inherit; width: 100%; box-sizing: border-box; }
+textarea { min-height: 6rem; }
+button { padding: .4rem .8rem; font: inherit; cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .6; }
+ul { list-style: none; padding: 0; }
+li { border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent); padding: .75rem 0; }
+[role='alert'] { color: #b00020; }
+.question { font-size: 1.1rem; font-weight: 600; }
+.meta { opacity: .7; font-size: .9rem; }
+footer { margin-top: 3rem; font-size: .85rem; opacity: .7; }

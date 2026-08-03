@@ -1,0 +1,138 @@
+/**
+ * 제품의 두 루프를 브라우저로 완주시킨다.
+ *
+ * 무료 루프: 로그인 → 오늘의 질문 → 답변·공유 → 피드
+ * 유료 루프: 결정 생성 → 세션 시작(크레딧 차감) → 질문·답변 → 결정문 확정
+ *
+ * 확인하려는 것은 화면의 모양이 아니라 **흐름이 끊기지 않는가**, 그리고
+ * 설계가 약속한 것이 화면에서도 지켜지는가다 — 공유 기본 꺼짐, 비용 사전 고지,
+ * "왜 이 질문인가"의 상시 접근.
+ */
+import { expect, test } from '@playwright/test';
+
+/** 크레딧이 들어 있는 시드 계정. 유료 루프가 쓴다. */
+const SEEDED = process.env.E2E_EMAIL ?? 'guide@example.com';
+
+/**
+ * 무료 루프는 매번 새 계정으로 돈다.
+ *
+ * 한 질문에 답변은 한 번이므로(설계된 제약), 같은 계정으로 두 번 돌리면 두 번째부터
+ * 반드시 실패한다. 테스트를 느슨하게 만드는 대신 계정을 새로 만든다 —
+ * 개발용 신원 공급자는 처음 보는 이메일이면 계정을 만들어 준다.
+ */
+function freshEmail(): string {
+  return `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+}
+
+async function login(page: import('@playwright/test').Page, email: string) {
+  await page.goto('/');
+  await page.evaluate(() => document.cookie.split(';').forEach((c) => {
+    document.cookie = `${c.split('=')[0].trim()}=; max-age=0; path=/`;
+  }));
+  await page.reload();
+
+  const code = page.getByLabel('이메일');
+  await code.fill(email);
+  await page.getByRole('button', { name: '로그인' }).click();
+  await expect(page.getByTestId('balance')).toBeVisible();
+}
+
+test.describe('무료 루프 — 오늘의 질문', () => {
+  test('질문을 보고 답변을 남기면 피드에 뜬다', async ({ page }) => {
+    await login(page, freshEmail());
+
+    await expect(page.getByTestId('today-question')).not.toBeEmpty();
+
+    // 공유는 기본이 꺼져 있어야 한다. 실수로 공개되는 것보다 비공개인 편이 낫다.
+    const share = page.getByRole('checkbox');
+    await expect(share).not.toBeChecked();
+
+    // 본문에 타임스탬프를 넣지 않는다 — 13자리 숫자는 주민등록번호로 걸린다.
+    // 재실행 가능성은 계정을 새로 만드는 것으로 확보한다.
+    await page.getByLabel('답변').fill('미루는 일의 대가를 계산해 본 적이 없었다');
+    await share.check();
+    await page.getByRole('button', { name: '저장' }).click();
+
+    await expect(page.getByTestId('answer-saved')).toBeVisible();
+    await expect(page.getByTestId('feed')).toBeVisible();
+  });
+
+  test('민감정보가 있으면 게시가 보류되고 내용이 남는다', async ({ page }) => {
+    await login(page, freshEmail());
+
+    const body = page.getByLabel('답변');
+    const text = '연락은 010-1234-5678로 주세요';
+    await body.fill(text);
+    await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: '저장' }).click();
+
+    await expect(page.getByRole('alert')).toContainText('고쳐서 다시');
+    // 쓴 내용을 지우지 않는다 — 지우면 처음부터 다시 써야 한다.
+    await expect(body).toHaveValue(text);
+  });
+});
+
+test.describe('유료 루프 — 결정', () => {
+  test('세션을 시작하면 비용을 미리 알리고 크레딧이 빠진다', async ({ page }) => {
+    await login(page, SEEDED);
+    await page.getByRole('button', { name: '결정' }).click();
+
+    const before = Number((await page.getByTestId('balance').innerText()).replace(/\D/g, ''));
+
+    // 비용은 누르기 전에 보여야 한다.
+    await expect(page.getByRole('button', { name: /크레딧 1 사용하고 시작/ })).toBeVisible();
+
+    await page.getByLabel('무엇을 결정하려 하나요?').fill('동생에게 대표를 넘길지');
+    await page.getByRole('button', { name: /크레딧 1 사용하고 시작/ }).click();
+
+    await expect(page.getByTestId('current-question')).toBeVisible();
+    await expect
+      .poll(async () => Number((await page.getByTestId('balance').innerText()).replace(/\D/g, '')))
+      .toBe(before - 1);
+  });
+
+  test('첫 질문은 안전 확인이고, 왜 물었는지 열어 볼 수 있다', async ({ page }) => {
+    await login(page, SEEDED);
+    await page.getByRole('button', { name: '결정' }).click();
+    await page.getByLabel('무엇을 결정하려 하나요?').fill('가격을 올릴지');
+    await page.getByRole('button', { name: /사용하고 시작/ }).click();
+
+    await expect(page.getByTestId('current-question')).toBeVisible();
+
+    // 질문 문장은 생성기가 바꿀 수 있다. 바뀌지 않는 것은 "왜 물었는가"이므로
+    // 안전 확인이라는 사실은 설명에서 확인한다.
+    await page.getByRole('button', { name: '왜 이 질문인가' }).click();
+    await expect(page.getByTestId('reason')).toContainText('위험');
+  });
+
+  test('대화를 마치면 결정문을 직접 쓰고 확정한다', async ({ page }) => {
+    await login(page, SEEDED);
+    await page.getByRole('button', { name: '결정' }).click();
+    await page.getByLabel('무엇을 결정하려 하나요?').fill('적자 지점을 닫을지');
+    await page.getByRole('button', { name: /사용하고 시작/ }).click();
+    await expect(page.getByTestId('current-question')).toBeVisible();
+
+    // 완주할 때까지 답한다. quick 모드는 질문이 많지 않다.
+    for (let i = 0; i < 20; i += 1) {
+      // 중간 요약에서는 답할 질문이 없다. 계속을 눌러 넘어간다.
+      const carryOn = page.getByRole('button', { name: '계속' });
+      if (await carryOn.isVisible().catch(() => false)) {
+        await carryOn.click();
+        await page.waitForTimeout(150);
+        continue;
+      }
+      const question = page.getByTestId('current-question');
+      if (!(await question.isVisible().catch(() => false))) break;
+      await page.getByLabel('답변').fill('확인된 사실을 적습니다. 근거는 매출 자료입니다.');
+      await page.getByRole('button', { name: '답변' }).click();
+      await page.waitForTimeout(150);
+    }
+
+    const statement = page.getByPlaceholder('90일 제한 권한 위임 실험을 진행한다');
+    await expect(statement).toBeVisible();
+    await statement.fill('90일 동안 지표를 보고 다시 판단한다');
+    await page.getByRole('button', { name: '확정' }).click();
+
+    await expect(page.getByTestId('committed')).toBeVisible();
+  });
+});

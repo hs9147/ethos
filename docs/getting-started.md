@@ -306,7 +306,18 @@ pnpm --filter @ethos/core-api start
 `http://localhost:3000`에서 뜬다. 시드는 결제를 거치지 않은 크레딧을 넣으므로
 `NODE_ENV=production`에서는 실행이 거부된다.
 
-## 4. 흐름 따라가기
+## 4. 화면으로 따라가기
+
+브라우저로 두 루프를 지나려면 웹 프로토타입을 띄운다 (자세한 내용은
+[`apps/web/README.md`](../apps/web/README.md)).
+
+```bash
+pnpm --filter @ethos/web dev      # http://localhost:5173
+```
+
+아래 curl 절차는 API를 직접 확인할 때 쓴다.
+
+## 4-1. 흐름 따라가기
 
 아래를 순서대로 실행하면 제품의 두 루프를 모두 지난다.
 

@@ -1,0 +1,90 @@
+/**
+ * 정보 구조 (M2-01).
+ *
+ * 화면은 제품의 두 루프를 그대로 나눈다 — **오늘의 질문(무료)**과 **결정(유료)**.
+ * 섞지 않는 것이 설계다: 커뮤니티 답변과 결정 대화는 저장소부터 분리되어 있고
+ * (ADR-0003), 화면에서도 서로의 내용이 넘어가지 않는다.
+ *
+ * 꾸미기보다 흐름을 확인하는 것이 목적이라 스타일은 최소한이다. 사용성 테스트에서
+ * 확인할 것은 "여기서 무엇을 해야 하는지 알겠는가"이지 "예쁜가"가 아니다.
+ */
+import { useEffect, useState } from 'react';
+import { api, ApiError } from './api.js';
+import { Login } from './Login.js';
+import { Today } from './Today.js';
+import { Decide } from './Decide.js';
+
+type Tab = 'today' | 'decide';
+
+export function App() {
+  const [userId, setUserId] = useState<string | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [tab, setTab] = useState<Tab>('today');
+  const [balance, setBalance] = useState<number | null>(null);
+
+  useEffect(() => {
+    api
+      .me()
+      .then((me) => setUserId(me.user_id))
+      .catch(() => setUserId(null))
+      .finally(() => setChecking(false));
+  }, []);
+
+  useEffect(() => {
+    if (!userId) {
+      setBalance(null);
+      return;
+    }
+    api.wallet().then((w) => setBalance(w.balance)).catch(() => setBalance(null));
+  }, [userId, tab]);
+
+  if (checking) return <main aria-busy="true">확인 중…</main>;
+
+  return (
+    <main>
+      <header>
+        <h1>Ethos</h1>
+        {userId ? (
+          <p>
+            <span data-testid="balance">크레딧 {balance ?? '—'}</span>{' '}
+            <button
+              onClick={() => {
+                void api.logout().then(() => setUserId(null));
+              }}
+            >
+              로그아웃
+            </button>
+          </p>
+        ) : null}
+      </header>
+
+      {!userId ? (
+        <Login onLogin={setUserId} />
+      ) : (
+        <>
+          <nav>
+            <button aria-current={tab === 'today'} onClick={() => setTab('today')}>
+              오늘의 질문
+            </button>
+            <button aria-current={tab === 'decide'} onClick={() => setTab('decide')}>
+              결정
+            </button>
+          </nav>
+          {tab === 'today' ? <Today /> : <Decide onBalanceChange={setBalance} />}
+        </>
+      )}
+
+      <footer>
+        <p>
+          질문 문장은 지금 목업 어댑터에서 나옵니다. 로그인은 개발용 공급자입니다.
+        </p>
+      </footer>
+    </main>
+  );
+}
+
+/** 서버 오류를 화면 문구로. 코드별로 사용자가 할 일이 다르다. */
+export function messageFor(error: unknown): string {
+  if (!(error instanceof ApiError)) return '문제가 생겼습니다. 잠시 후 다시 시도해 주세요.';
+  return error.message;
+}

@@ -1,0 +1,128 @@
+/**
+ * API 클라이언트.
+ *
+ * 세션은 httpOnly 쿠키다. 토큰을 자바스크립트가 들고 있지 않으므로 `credentials: 'include'`만
+ * 붙이면 되고, XSS로 토큰이 새어 나갈 경로가 없다.
+ *
+ * 서버의 오류 계약(`{ error: { code, message } }`)을 그대로 던진다 — 화면이 코드로
+ * 분기할 수 있어야 하기 때문이다. 특히 `INSUFFICIENT_CREDITS`와 `PII_DETECTED`는
+ * "실패"가 아니라 사용자가 다음에 할 일이 있는 상태다.
+ */
+
+export interface ApiErrorBody {
+  code: string;
+  message: string;
+  detail?: Record<string, unknown>;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly detail?: Record<string, unknown>,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    credentials: 'include',
+    headers: {
+      ...(init.body ? { 'content-type': 'application/json' } : {}),
+      ...init.headers,
+    },
+  });
+
+  const text = await response.text();
+  const payload = text ? JSON.parse(text) : null;
+
+  if (!response.ok) {
+    const error = (payload?.error ?? {}) as ApiErrorBody;
+    throw new ApiError(
+      error.code ?? 'UNKNOWN',
+      error.message ?? '요청을 처리하지 못했습니다.',
+      error.detail,
+      response.status,
+    );
+  }
+  return payload as T;
+}
+
+const get = <T>(path: string) => request<T>(path);
+const post = <T>(path: string, body?: unknown, headers?: Record<string, string>) =>
+  request<T>(path, {
+    method: 'POST',
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(headers ? { headers } : {}),
+  });
+
+export interface DailyQuestion {
+  id: string;
+  question: string;
+  question_type: string;
+  publish_date: string;
+}
+
+export interface FeedAnswer {
+  id: string;
+  body: string;
+  display_name: string;
+  vote_count: number;
+  created_at: string;
+}
+
+export interface Issued {
+  kind: 'question' | 'interim_summary' | 'complete';
+  text?: string;
+  stage?: string;
+  question_type?: string;
+  reason?: string;
+}
+
+/** 세션 엔드포인트는 질문과 진행 상황을 함께 준다. */
+export interface Turn {
+  issued: Issued;
+  progress: { stage: string; asked: number };
+  /** 전문영역 신호가 있을 때만. 대화는 이어진다. */
+  notice?: string;
+}
+
+export const api = {
+  me: () => get<{ user_id: string; tenant_id: string }>('/v1/auth/me'),
+  login: (code: string) => post<{ user_id: string }>('/v1/auth/login', { code }),
+  logout: () => post<void>('/v1/auth/logout'),
+
+  today: () => get<{ question: DailyQuestion; answer_count: number }>('/v1/community/today'),
+  writeAnswer: (input: { question_id: string; body: string; share: boolean; display_name?: string }) =>
+    post<{ answer_id: string; shared: boolean }>('/v1/community/answers', input),
+  feed: (questionId: string, sort: 'top' | 'recent') =>
+    get<{ answers: FeedAnswer[] }>(`/v1/community/questions/${questionId}/answers?sort=${sort}`),
+  vote: (answerId: string) =>
+    request<{ vote_count: number }>(`/v1/community/answers/${answerId}/vote`, { method: 'PUT' }),
+
+  wallet: () => get<{ balance: number }>('/v1/credits/wallet'),
+
+  createCase: (title: string) => post<{ id: string }>('/v1/decision-cases', { title }),
+  startSession: (caseId: string, mode: 'quick' | 'deep', idempotencyKey: string) =>
+    post<{ session_id: string; credits_consumed: number; wallet_balance: number }>(
+      `/v1/decision-cases/${caseId}/sessions`,
+      { mode },
+      { 'idempotency-key': idempotencyKey },
+    ),
+  openSession: (sessionId: string) => post<Turn>(`/v1/sessions/${sessionId}/open`),
+  answer: (sessionId: string, answer: string) =>
+    post<Turn>(`/v1/sessions/${sessionId}/answers`, { answer }),
+  explanation: (sessionId: string) =>
+    get<{ questions: Array<{ stage: string; question_type: string; why: string }> }>(
+      `/v1/sessions/${sessionId}/explanation`,
+    ),
+  commit: (caseId: string, statement: string, reviewDate: string) =>
+    post<{ id: string }>(`/v1/decision-cases/${caseId}/commit`, {
+      statement,
+      payload: {},
+      review_date: reviewDate,
+    }),
+};

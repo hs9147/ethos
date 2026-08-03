@@ -70,6 +70,7 @@ macOS(Homebrew)·Windows(Docker Desktop)·Linux(apt)·ODROID(arm64) 설치 방�
 - LLM 배선: 작업별 모델 라우팅, 프롬프트 구성, 응답 파싱, Vertex AI(Gemini) 어댑터와 목업
 - 데이터 권리: 내보내기, 계정 삭제(30일 유예·법정 보존 이관), 목적별 동의
 - 필드 암호화(AES-256-GCM), Redis 공유 상태, 이메일 알림
+- 웹 프로토타입(`apps/web`): 두 루프를 브라우저로 완주 (M2-01)
 - 배치 11종: 파기·만료·대사·리마인드·내보내기·질문 큐 감시 ([런북](docs/runbook/batch-jobs.md))
 - 운영: 운영자 RBAC, 신고 큐·모더레이션, 사유 필수 원문 열람, 품질 대시보드
 - CI: 마이그레이션·타입·테스트·DB 역할 권한·배치 멱등성 검증
@@ -78,7 +79,7 @@ macOS(Homebrew)·Windows(Docker Desktop)·Linux(apt)·ODROID(arm64) 설치 방�
 
 ## 아직 없는 것
 
-OIDC 어댑터, 실제 임베딩 모델, 결제 PG 연동, 웹 프런트엔드.
+OIDC 어댑터, 실제 임베딩 모델, 결제 PG 연동.
 각 항목의 계획은 [구현 현황](docs/plan/implementation-plan.md) 참조.
 
 Vertex 어댑터는 붙었지만 **이 저장소에서 실제 호출로 확인된 적은 없다** — 개발 환경에
