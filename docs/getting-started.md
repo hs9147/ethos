@@ -1,21 +1,22 @@
 # 실행 방법
 
 빈 머신에서 Ethos Core API를 띄우고 제품 흐름을 끝까지 따라가 보는 순서다.
-macOS와 Linux를 모두 다룬다.
+macOS·Windows·Linux(ODROID 등 ARM 보드 포함)를 다룬다.
 
 운영 배포는 [runbook/deploy.md](runbook/deploy.md), 환경 변수 전체 목록은
 [runbook/environments.md](runbook/environments.md)를 본다.
 
 > **검증 범위:** 4단계 이후의 애플리케이션 명령과 `.env` 동작(BOM·CRLF 처리 포함)은
-> 실제로 실행해 확인했다. 1단계의 데이터베이스 설치는 Linux 네이티브(방법 C)로 확인했고,
-> Docker·Homebrew 경로는 표준 설치 절차를 따른 것이다. 확인하지 못한 것을
-> 확인한 것처럼 적지 않는다.
+> 실제로 실행해 확인했다. 1단계의 데이터베이스 설치는 Linux 네이티브(방법 C)로 확인했다.
+> Node의 ARM 빌드 제공 여부와 pgvector 컨테이너 이미지의 arm64 지원은 배포처에서
+> 확인했다. **Windows와 ODROID에서 직접 실행해 보지는 못했다** — 표준 설치 절차와
+> 확인된 아키텍처 지원을 근거로 쓴 것이다. 확인하지 못한 것을 확인한 것처럼 적지 않는다.
 
 ## 필요한 것
 
 | | 버전 | 비고 |
 |---|---|---|
-| Node.js | 22.13 이상 | 22.0~22.12에서는 `node:sqlite`가 없거나 플래그 뒤에 있어, 이를 전제하는 도구가 `ERR_UNKNOWN_BUILTIN_MODULE`로 죽는다 |
+| Node.js | 22.13 이상 | 22.0~22.12에서는 `node:sqlite`가 없거나 플래그 뒤에 있어, 이를 전제하는 도구가 `ERR_UNKNOWN_BUILTIN_MODULE`로 죽는다. x64·arm64·armv7l 빌드가 모두 제공된다 |
 | pnpm | 10 이상 | `corepack enable`로도 설치된다 |
 | PostgreSQL | 16 이상 + pgvector | 승인형 기억 검색에 pgvector가 필요하다 |
 | Python 3 | — | 아래 예시에서 JSON을 읽는 데만 쓴다. macOS에는 기본 포함 |
@@ -44,15 +45,81 @@ corepack enable                 # pnpm을 corepack으로 쓰는 경우
 Apple Silicon과 Intel의 Homebrew 경로가 다르다(`/opt/homebrew` vs `/usr/local`).
 아래에서는 `$(brew --prefix)`로 처리한다.
 
+### Windows 도구 설치
+
+PowerShell에서 진행한다.
+
+```powershell
+winget install OpenJS.NodeJS.LTS
+winget install Git.Git                  # Git Bash가 함께 설치된다
+corepack enable
+```
+
+설치 후 PowerShell을 **새로 연다.** PATH가 갱신되지 않으면 `node`를 찾지 못한다.
+
+```powershell
+node -v            # v22.13 이상
+pnpm -v            # 10 이상
+git config --global core.autocrlf input
+```
+
+**4단계의 흐름 따라가기는 Git Bash나 WSL에서 실행한다.** 예시가 `curl`·`python3`·`$VAR`를
+쓰는 bash 문법이라 PowerShell에서 그대로 돌지 않는다. 설치·마이그레이션·테스트·배치는
+PowerShell에서도 동일하게 동작한다.
+
+### ODROID 도구 설치
+
+먼저 **아키텍처를 확인한다.** 이후 선택지가 여기서 갈린다.
+
+```bash
+uname -m        # aarch64 | armv7l | x86_64
+free -h         # 사용 가능한 메모리
+```
+
+| `uname -m` | 예 | 쓸 수 있는 방법 |
+|---|---|---|
+| `x86_64` | H 시리즈 | 일반 Linux와 같다. 방법 A·C 그대로 |
+| `aarch64` | N2·N2+·M1 등 64비트 ARM | 방법 E(Docker) 또는 방법 C(apt) |
+| `armv7l` | XU4 등 32비트 ARM | **방법 C만.** pgvector 컨테이너 이미지에 32비트 빌드가 없다 |
+
+모델명이 아니라 `uname -m` 결과를 믿는다. 같은 계열에도 32비트와 64비트가 섞여 있다.
+
+Node는 세 아키텍처 모두 공식 빌드가 있다. 배포판 패키지의 Node는 대체로 낡았으므로
+공식 tarball이나 nvm을 쓴다.
+
+```bash
+# 예: arm64. armv7l이면 파일명만 바꾼다
+curl -fsSLO https://nodejs.org/dist/v22.13.0/node-v22.13.0-linux-arm64.tar.xz
+sudo tar -xJf node-v22.13.0-linux-arm64.tar.xz -C /opt
+export PATH=/opt/node-v22.13.0-linux-arm64/bin:$PATH
+corepack enable
+
+node -v && pnpm -v
+```
+
+**저장 매체를 먼저 정한다.** microSD에 PostgreSQL을 올리면 느릴 뿐 아니라 쓰기 수명이
+빨리 닳는다. eMMC 모듈이나 NVMe·USB SSD를 권한다. SD카드밖에 없다면 개발용으로만 쓰고
+데이터를 버려도 되는 것으로 다룬다.
+
+**메모리도 미리 본다.** 이 저장소의 테스트는 실제 PostgreSQL 두 곳에 붙고, 컨테이너로
+띄우면 인스턴스가 둘이다. 2GB 보드에서는 스왑 없이 빠듯하다.
+
 ## 1. 데이터베이스
 
 Core와 Community는 운영에서 **별도 인스턴스**다(ADR-0003). 로컬에서도 분리해 두는 편이
 좋다 — 한 인스턴스에 두면 실수로 교차 조회하는 코드가 통과해 버린다.
 
-세 방법 중 하나를 고른다. 어느 쪽이든 마지막에 나오는 연결 문자열 두 개만 맞으면 된다
+아래에서 하나를 고른다. 어느 쪽이든 마지막에 나오는 연결 문자열 두 개만 맞으면 된다
 (2단계에서 `.env`에 적는다).
 
-### 방법 A: Docker Compose (권장 — macOS·Linux 동일)
+| 환경 | 권장 |
+|---|---|
+| macOS | 방법 A(Docker) 또는 B(Homebrew) |
+| Windows | 방법 D(Docker Desktop) |
+| Linux·ODROID x86_64/aarch64 | 방법 A(Docker) 또는 C(apt) |
+| ODROID armv7l (32비트) | 방법 C만 |
+
+### 방법 A: Docker Compose (권장)
 
 가장 간단하고, pgvector 버전 문제가 없다. macOS에서는 Docker Desktop 또는 OrbStack이 필요하다.
 
@@ -115,6 +182,50 @@ export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
 export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
 ```
 
+ODROID(arm64)에서도 같은 절차다. 배포판 저장소에 `postgresql-16-pgvector`가 arm64로
+올라와 있는지 먼저 확인한다 — 없으면 PGDG 저장소를 추가하거나 방법 A로 간다.
+
+```bash
+apt-cache policy postgresql-16-pgvector
+```
+
+### 방법 D: Windows (Docker Desktop)
+
+Windows 네이티브 PostgreSQL에 pgvector를 넣으려면 MSVC로 직접 빌드해야 해서, 확장 하나
+때문에 치를 비용이 크다. WSL2 안에 설치하는 것도 가능하지만 그 경우 방법 C를 WSL에서
+따르는 것과 같다.
+
+```powershell
+winget install Docker.DockerDesktop     # WSL2 백엔드 사용
+# Docker Desktop을 실행해 엔진이 뜬 것을 확인한 뒤
+docker compose up -d
+docker compose ps                       # 두 컨테이너가 healthy인지 확인
+```
+
+연결 문자열은 방법 A와 같다. `psql`은 컨테이너 것을 쓴다.
+
+```powershell
+docker exec -it ethos-core-db psql -U postgres -d ethos_core
+```
+
+### 방법 E: ODROID (arm64, Docker)
+
+`pgvector/pgvector:pg16` 이미지는 **linux/amd64와 linux/arm64를 제공한다**(확인함).
+따라서 64비트 ODROID에서는 방법 A가 그대로 동작한다.
+
+```bash
+sudo apt-get install -y docker.io docker-compose-v2   # 배포판에 따라 docker-compose-plugin
+sudo usermod -aG docker "$USER"     # 로그아웃 후 다시 로그인
+docker compose up -d
+docker image inspect pgvector/pgvector:pg16 --format '{{.Architecture}}'   # arm64
+```
+
+**32비트(`armv7l`)에는 이 이미지가 없다.** `exec format error`나 `no matching manifest`가
+나면 아키텍처 불일치이므로 방법 C로 간다.
+
+메모리가 빠듯하면 컨테이너 두 개 대신 방법 C로 한 클러스터에 두 데이터베이스를 두는 편이
+가볍다. 로컬 한정 타협이며, staging·prod에서는 분리해야 한다(ADR-0003).
+
 ## 2. 설치와 설정
 
 ```bash
@@ -128,10 +239,14 @@ pnpm install
 있다 — 그쪽이 우선한다.
 
 ```bash
-cp .env.example .env
+cp .env.example .env            # macOS / Linux / ODROID
 ```
 
-BOM이 붙은 파일이나 UTF-16으로 저장된 파일은 거부된다 — BOM이 있으면 첫 번째 키만
+```powershell
+Copy-Item .env.example .env     # Windows
+```
+
+**Windows에서 메모장으로 만들지 않는다.** BOM이 붙은 파일이나 UTF-16으로 저장된 파일은 거부된다 — BOM이 있으면 첫 번째 키만
 조용히 사라져서 "파일에 적혀 있는데 설정되지 않았다"는 오류가 나기 때문이다.
 편집기가 BOM을 붙이지 않게 해 둔다. CRLF 줄바꿈은 문제없다.
 
@@ -142,7 +257,7 @@ BOM이 붙은 파일이나 UTF-16으로 저장된 파일은 거부된다 — BOM
 
 | 방법 | 소유자 URL 포트 | 비고 |
 |---|---|---|
-| A (Docker) | 55432 / 55433 | 사용자 `postgres`, 비밀번호 `dev` |
+| A·D·E (Docker) | 55432 / 55433 | 사용자 `postgres`, 비밀번호 `dev` |
 | B (macOS 네이티브) | 5432 / 5432 | 사용자는 `postgres`가 아니라 현재 macOS 계정이다 |
 | C (Linux 네이티브) | 55432 / 55432 | 사용자 `postgres` |
 
@@ -156,7 +271,7 @@ pnpm db:migrate                 # .env의 소유자 연결을 쓴다
 이 역할로 붙어야 원장 추가 전용과 감사 불변이 런타임에서 강제된다. `.env`의
 `*_APP_DATABASE_URL`은 소유자 URL에서 사용자 이름만 `ethos_app`으로 바꾼 것이다.
 
-Docker(방법 A)는 컨테이너가 `scram-sha-256` 인증을 쓰므로 `ethos_app`에 비밀번호를 준다.
+Docker(방법 A·D·E)는 컨테이너가 `scram-sha-256` 인증을 쓰므로 `ethos_app`에 비밀번호를 준다.
 
 ```bash
 psql "$CORE_DATABASE_URL" -c "ALTER ROLE ethos_app WITH PASSWORD 'dev'"
@@ -373,12 +488,18 @@ pnpm --filter @ethos/core-api test
 
 ### 플랫폼별로 다른 것
 
-명령 자체는 macOS와 Linux에서 같다. 다른 것은 데이터베이스 설치와 흔한 함정뿐이다.
+**개발 명령 자체는 네 환경에서 모두 같다.** `.env`로 설정을 통일했기 때문에 셸 문법
+차이가 명령에 드러나지 않는다. 다른 것은 데이터베이스 설치와 흔한 함정뿐이다.
 
-| | macOS | Linux |
+| | DB 권장 | 흔한 함정 |
 |---|---|---|
-| DB 권장 | 방법 A(Docker) 또는 B(Homebrew) | 방법 A(Docker) 또는 C(apt) |
-| 흔한 함정 | pgvector 메이저 버전 불일치, 포트 5432 선점 | 기존 클러스터와 포트 충돌 |
+| macOS | A(Docker) 또는 B(Homebrew) | pgvector 메이저 버전 불일치, 포트 5432 선점 |
+| Windows | D(Docker Desktop) | `.env`의 BOM, PATH 미갱신, 4단계는 Git Bash 필요 |
+| Linux | A(Docker) 또는 C(apt) | 기존 클러스터와 포트 충돌 |
+| ODROID | E(arm64) 또는 C | 32비트 이미지 없음, 메모리 부족, SD카드 I/O |
+
+ODROID에서는 테스트가 눈에 띄게 느리다. 실제 PostgreSQL에 붙고 파일 간 병렬 실행이
+꺼져 있어서다. `testTimeout`이 20초로 잡혀 있는데 SD카드에서는 이 값으로도 모자랄 수 있다.
 
 ## 문제 해결
 
@@ -394,6 +515,29 @@ which -a node                    # 여러 개가 깔려 다른 것이 잡히는 
 
 nvm·asdf·Volta를 쓴다면 저장소 디렉터리에서 잡히는 버전을 확인한다. 이 저장소의 코드는
 `node:sqlite`를 쓰지 않지만, 도구 체인 중 하나가 쓰면 같은 오류로 멈춘다.
+
+**Windows: `.env`에 적었는데 "설정되지 않았다"고 나온다** — BOM이다. 실행이 멈추면서
+안내가 나온다. `Copy-Item .env.example .env`로 다시 만들거나 BOM 없는 UTF-8로 저장한다.
+메모장과 PowerShell의 `>` 리디렉션이 원인이다.
+
+**Windows: `node`/`pnpm`을 찾지 못한다** — 설치 후 PowerShell을 새로 열지 않아 PATH가
+갱신되지 않았다.
+
+**Windows: 4단계 명령이 동작하지 않는다** — 예시가 bash 문법이다. Git Bash나 WSL에서
+실행한다. 설치·마이그레이션·테스트·배치는 PowerShell에서도 동일하다.
+
+**Windows: `docker compose`가 응답하지 않는다** — Docker Desktop이 실행 중이어야 한다.
+
+**ODROID: `exec format error` 또는 `no matching manifest`** — 아키텍처 불일치다.
+`uname -m`이 `armv7l`이면 pgvector 컨테이너 이미지가 없으므로 방법 C로 간다.
+
+**ODROID: 테스트 중 프로세스가 죽는다(OOM)** — 메모리 부족이다. `dmesg | tail`에
+`Out of memory`가 보인다. 스왑을 늘리거나, 컨테이너 두 개 대신 방법 C로 한 클러스터에
+두 데이터베이스를 둔다.
+
+**ODROID: 테스트가 타임아웃으로 실패한다** — SD카드 I/O가 원인일 가능성이 높다.
+`apps/core-api/vitest.config.ts`의 `testTimeout`을 올리기 전에 저장 매체부터 바꾼다.
+느린 것은 증상이고 원인이 아니다.
 
 **`connect ECONNREFUSED`** — PostgreSQL이 꺼져 있다. 방법별로 확인한다.
 

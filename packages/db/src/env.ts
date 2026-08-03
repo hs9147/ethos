@@ -34,7 +34,7 @@ class EncodingError extends Error {}
  * BOM이 있으면 **첫 번째 키 이름 앞에 보이지 않는 문자가 붙어** 그 변수만 조용히
  * 사라진다 — 파일에는 분명히 적혀 있는데 "설정되지 않았다"는 오류가 나므로 원인을
  * 찾기 어렵다. 조용히 실패하느니 무엇을 고쳐야 하는지 말하고 멈춘다.
- * BOM을 붙이는 편집기가 있어 실제로 겪을 수 있는 경우다.
+ * Windows의 메모장과 PowerShell 리디렉션(`>`)이 대표적인 원인이다.
  */
 function assertNoByteOrderMark(path: string): void {
   const buffer = Buffer.alloc(3);

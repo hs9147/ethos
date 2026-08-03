@@ -51,7 +51,7 @@ pnpm --filter @ethos/core-api dev
 위 `export` 대신 저장소 루트의 `.env`로 줘도 된다. `cp .env.example .env` 후 값을 채운다.
 이미 설정된 환경변수가 항상 우선한다.
 
-Docker 없이 macOS(Homebrew)나 Linux(apt)에 직접 설치하는 방법은
+macOS(Homebrew)·Windows(Docker Desktop)·Linux(apt)·ODROID(arm64) 설치 방법은
 [실행 방법](docs/getting-started.md) 1단계 참조.
 
 기본 실행에는 LLM 자격증명이 필요 없다 — 질문 생성기는 목업 어댑터로 동작한다.
