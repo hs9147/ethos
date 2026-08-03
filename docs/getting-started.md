@@ -1,14 +1,14 @@
 # 실행 방법
 
 빈 머신에서 Ethos Core API를 띄우고 제품 흐름을 끝까지 따라가 보는 순서다.
-macOS·Windows·Linux를 모두 다룬다.
+macOS와 Linux를 모두 다룬다.
 
 운영 배포는 [runbook/deploy.md](runbook/deploy.md), 환경 변수 전체 목록은
 [runbook/environments.md](runbook/environments.md)를 본다.
 
 > **검증 범위:** 4단계 이후의 애플리케이션 명령과 `.env` 동작(BOM·CRLF 처리 포함)은
 > 실제로 실행해 확인했다. 1단계의 데이터베이스 설치는 Linux 네이티브(방법 C)로 확인했고,
-> Docker·Homebrew·Windows 경로는 표준 설치 절차를 따른 것이다. 확인하지 못한 것을
+> Docker·Homebrew 경로는 표준 설치 절차를 따른 것이다. 확인하지 못한 것을
 > 확인한 것처럼 적지 않는다.
 
 ## 필요한 것
@@ -44,39 +44,12 @@ corepack enable                 # pnpm을 corepack으로 쓰는 경우
 Apple Silicon과 Intel의 Homebrew 경로가 다르다(`/opt/homebrew` vs `/usr/local`).
 아래에서는 `$(brew --prefix)`로 처리한다.
 
-### Windows 도구 설치
-
-PowerShell에서 진행한다.
-
-```powershell
-winget install OpenJS.NodeJS.LTS
-winget install Git.Git                  # Git Bash가 함께 설치된다
-corepack enable
-```
-
-설치 후 PowerShell을 **새로 연다.** PATH가 갱신되지 않으면 `node`를 찾지 못한다.
-
-```powershell
-node -v            # v22 이상
-pnpm -v            # 10 이상
-```
-
-**4단계의 흐름 따라가기는 Git Bash나 WSL에서 실행한다.** 예시가 `curl`·`python3`·`$VAR`를
-쓰는 bash 문법이라 PowerShell에서 그대로 돌지 않는다. 설치·마이그레이션·테스트·배치는
-PowerShell에서도 동일하게 동작한다.
-
-줄바꿈 설정을 먼저 맞춰 둔다.
-
-```powershell
-git config --global core.autocrlf input
-```
-
 ## 1. 데이터베이스
 
 Core와 Community는 운영에서 **별도 인스턴스**다(ADR-0003). 로컬에서도 분리해 두는 편이
 좋다 — 한 인스턴스에 두면 실수로 교차 조회하는 코드가 통과해 버린다.
 
-네 방법 중 하나를 고른다. 어느 쪽이든 마지막에 나오는 연결 문자열 두 개만 맞으면 된다
+세 방법 중 하나를 고른다. 어느 쪽이든 마지막에 나오는 연결 문자열 두 개만 맞으면 된다
 (2단계에서 `.env`에 적는다).
 
 ### 방법 A: Docker Compose (권장 — macOS·Linux 동일)
@@ -125,25 +98,6 @@ export COMMUNITY_DATABASE_URL="postgres://$(whoami)@127.0.0.1:5432/ethos_communi
 
 기동·중지는 `brew services start|stop postgresql@17`.
 
-### 방법 D: Windows
-
-**Docker Desktop을 쓴다.** Windows 네이티브 PostgreSQL에 pgvector를 넣으려면 MSVC로
-직접 빌드해야 해서, 확장 하나 때문에 치를 비용이 크다. WSL2에 Linux처럼 설치하는 것도
-가능하지만 그 경우 방법 C를 WSL 안에서 따르는 것과 같다.
-
-```powershell
-winget install Docker.DockerDesktop     # WSL2 백엔드 사용
-# Docker Desktop을 실행해 엔진이 뜬 것을 확인한 뒤
-docker compose up -d
-docker compose ps                       # 두 컨테이너가 healthy인지 확인
-```
-
-연결 문자열은 방법 A와 같다. `psql`은 컨테이너 것을 쓴다.
-
-```powershell
-docker exec -it ethos-core-db psql -U postgres -d ethos_core
-```
-
 ### 방법 C: Linux 네이티브 (apt)
 
 기존 PostgreSQL과 충돌하지 않도록 전용 클러스터를 55432 포트에 띄운다.
@@ -169,22 +123,17 @@ pnpm install
 
 ### `.env`
 
-설정은 저장소 루트의 `.env` 하나로 준다. 셸마다 환경변수 지정 방법이 달라서
-(`export` vs `$env:`), 파일로 통일하면 문서가 플랫폼별로 갈리지 않는다.
+설정은 저장소 루트의 `.env` 하나로 준다. 셸 세션마다 `export`를 다시 하지 않아도 되고,
+문서가 명령마다 환경변수를 나열하지 않아도 된다. `export`로 직접 주는 방식도 그대로 쓸 수
+있다 — 그쪽이 우선한다.
 
 ```bash
-cp .env.example .env            # macOS / Linux
+cp .env.example .env
 ```
 
-```powershell
-Copy-Item .env.example .env     # Windows
-```
-
-**메모장으로 만들지 않는다.** BOM이 붙으면 첫 번째 키만 조용히 사라진다 — 파일에는
-분명히 적혀 있는데 "설정되지 않았다"는 오류가 난다. 이 경우를 감지하면 실행이 멈추고
-무엇을 고쳐야 하는지 알려 준다. PowerShell의 `>` 리디렉션도 UTF-16으로 저장하므로 쓰지 않는다.
-
-CRLF 줄바꿈은 문제없다. 확인했다.
+BOM이 붙은 파일이나 UTF-16으로 저장된 파일은 거부된다 — BOM이 있으면 첫 번째 키만
+조용히 사라져서 "파일에 적혀 있는데 설정되지 않았다"는 오류가 나기 때문이다.
+편집기가 BOM을 붙이지 않게 해 둔다. CRLF 줄바꿈은 문제없다.
 
 `.env`는 커밋되지 않는다. **이미 설정된 환경변수가 `.env`보다 우선하므로**, CI와 운영에서는
 실제 환경이 항상 이긴다.
@@ -193,7 +142,7 @@ CRLF 줄바꿈은 문제없다. 확인했다.
 
 | 방법 | 소유자 URL 포트 | 비고 |
 |---|---|---|
-| A·D (Docker) | 55432 / 55433 | 사용자 `postgres`, 비밀번호 `dev` |
+| A (Docker) | 55432 / 55433 | 사용자 `postgres`, 비밀번호 `dev` |
 | B (macOS 네이티브) | 5432 / 5432 | 사용자는 `postgres`가 아니라 현재 macOS 계정이다 |
 | C (Linux 네이티브) | 55432 / 55432 | 사용자 `postgres` |
 
@@ -207,7 +156,7 @@ pnpm db:migrate                 # .env의 소유자 연결을 쓴다
 이 역할로 붙어야 원장 추가 전용과 감사 불변이 런타임에서 강제된다. `.env`의
 `*_APP_DATABASE_URL`은 소유자 URL에서 사용자 이름만 `ethos_app`으로 바꾼 것이다.
 
-Docker(방법 A·D)는 컨테이너가 `scram-sha-256` 인증을 쓰므로 `ethos_app`에 비밀번호를 준다.
+Docker(방법 A)는 컨테이너가 `scram-sha-256` 인증을 쓰므로 `ethos_app`에 비밀번호를 준다.
 
 ```bash
 psql "$CORE_DATABASE_URL" -c "ALTER ROLE ethos_app WITH PASSWORD 'dev'"
@@ -424,14 +373,12 @@ pnpm --filter @ethos/core-api test
 
 ### 플랫폼별로 다른 것
 
-| | macOS | Windows |
-|---|---|---|
-| 셸 | zsh (기본) | PowerShell. 4단계 흐름은 Git Bash |
-| DB 권장 | 방법 A(Docker) 또는 B(Homebrew) | 방법 D(Docker). 네이티브는 pgvector 빌드가 필요해 권하지 않는다 |
-| 흔한 함정 | pgvector 메이저 버전 불일치, 포트 5432 선점 | `.env`의 BOM, PATH 미갱신 |
+명령 자체는 macOS와 Linux에서 같다. 다른 것은 데이터베이스 설치와 흔한 함정뿐이다.
 
-**두 플랫폼에서 명령 자체는 같다.** `.env`로 설정을 통일했기 때문에 셸 문법 차이가
-개발 명령에는 드러나지 않는다.
+| | macOS | Linux |
+|---|---|---|
+| DB 권장 | 방법 A(Docker) 또는 B(Homebrew) | 방법 A(Docker) 또는 C(apt) |
+| 흔한 함정 | pgvector 메이저 버전 불일치, 포트 5432 선점 | 기존 클러스터와 포트 충돌 |
 
 ## 문제 해결
 
@@ -458,19 +405,6 @@ keg-only라 PATH에 없다. `export PATH="$(brew --prefix)/opt/postgresql@17/bin
 
 **`permission denied for table credit_transactions`** — 정상이다. 앱 역할은 원장을 고칠
 수 없다. 이 오류가 배치에서 났다면 배치를 소유자 연결로 돌려야 한다.
-
-**Windows: `.env`에 적었는데 "설정되지 않았다"고 나온다** — BOM이다. 실행이 멈추면서
-안내가 나온다. `Copy-Item .env.example .env`로 다시 만들거나 BOM 없는 UTF-8로 저장한다.
-메모장과 PowerShell의 `>` 리디렉션이 원인이다.
-
-**Windows: `node`/`pnpm`을 찾지 못한다** — 설치 후 PowerShell을 새로 열지 않아 PATH가
-갱신되지 않았다.
-
-**Windows: 4단계 명령이 동작하지 않는다** — 예시가 bash 문법이다. Git Bash나 WSL에서
-실행한다. 설치·마이그레이션·테스트·배치는 PowerShell에서도 동일하다.
-
-**Windows: `docker compose`가 응답하지 않는다** — Docker Desktop이 실행 중이어야 한다.
-트레이 아이콘에서 엔진이 떴는지 확인한다.
 
 **`오늘의 질문이 아직 준비되지 않았습니다`** — 오늘 날짜의 질문이 없다.
 `pnpm --filter @ethos/core-api seed`를 다시 돌린다.

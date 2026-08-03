@@ -1,8 +1,8 @@
 /**
  * 저장소 루트의 `.env`를 읽는다.
  *
- * 이걸 두는 이유는 Windows다. `EXPORT VAR=값 pnpm ...`은 PowerShell·CMD에서 통하지
- * 않아서, 셸마다 다른 방법을 문서에 적는 대신 파일 하나로 통일한다.
+ * 설정을 파일 하나로 모은다. 셸 세션마다 export를 다시 하지 않아도 되고, 문서가
+ * 명령마다 환경변수를 나열하지 않아도 된다.
  *
  * **이미 설정된 환경변수는 덮어쓰지 않는다.** Node의 `loadEnvFile`이 그렇게 동작하며,
  * 그래야 CI와 운영에서 실제 환경이 항상 이긴다 — 실수로 커밋된 `.env`가 운영 값을
@@ -31,10 +31,10 @@ class EncodingError extends Error {}
 /**
  * BOM이 붙은 `.env`를 거부한다.
  *
- * Windows에서 메모장이나 PowerShell 리디렉션(`>`)으로 만든 파일에 붙는다. BOM이 있으면
- * **첫 번째 키 이름 앞에 보이지 않는 문자가 붙어** 그 변수만 조용히 사라진다 — 파일에는
- * 분명히 적혀 있는데 "설정되지 않았다"는 오류가 나므로 원인을 찾기 어렵다.
- * 조용히 실패하느니 무엇을 고쳐야 하는지 말하고 멈춘다.
+ * BOM이 있으면 **첫 번째 키 이름 앞에 보이지 않는 문자가 붙어** 그 변수만 조용히
+ * 사라진다 — 파일에는 분명히 적혀 있는데 "설정되지 않았다"는 오류가 나므로 원인을
+ * 찾기 어렵다. 조용히 실패하느니 무엇을 고쳐야 하는지 말하고 멈춘다.
+ * BOM을 붙이는 편집기가 있어 실제로 겪을 수 있는 경우다.
  */
 function assertNoByteOrderMark(path: string): void {
   const buffer = Buffer.alloc(3);
@@ -51,8 +51,7 @@ function assertNoByteOrderMark(path: string): void {
 
   if (utf8 || utf16) {
     throw new EncodingError(
-      `${path}에 BOM이 있거나 UTF-16으로 저장되어 있다. ` +
-        'BOM 없는 UTF-8로 다시 저장한다 (Windows: 메모장 대신 `Copy-Item .env.example .env`).',
+      `${path}에 BOM이 있거나 UTF-16으로 저장되어 있다. BOM 없는 UTF-8로 다시 저장한다.`,
     );
   }
 }
