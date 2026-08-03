@@ -467,10 +467,11 @@ pnpm --filter @ethos/core-api batch expire-credits reconcile-wallets
 | 3 | `pnpm -r build` | 두 패키지 모두 `Done` (타입 검사) |
 | 4 | `pnpm db:migrate` | 두 번 돌려 둘 다 성공 (두 번째는 0건) |
 | 5 | `pnpm --filter @ethos/core-api test` | 15개 파일 전체 통과 |
-| 6 | `pnpm --filter @ethos/core-api batch --list` | 잡 11종 출력 |
-| 7 | `pnpm --filter @ethos/core-api seed` → `dev` | `localhost:3000` 응답 |
+| 6 | `pnpm --filter @ethos/core-api eval` | 평가 세트 300건 통과 |
+| 7 | `pnpm --filter @ethos/core-api batch --list` | 잡 11종 출력 |
+| 8 | `pnpm --filter @ethos/core-api seed` → `dev` | `localhost:3000` 응답 |
 
-5번까지 통과하면 개발 환경은 정상이다. 6·7번은 제품 흐름을 따라가 볼 때 필요하다.
+5번까지 통과하면 개발 환경은 정상이다. 6번은 DB가 없어도 돌고, 7·8번은 제품 흐름을 따라가 볼 때 필요하다.
 
 ```bash
 pnpm -r build

@@ -91,6 +91,12 @@ jobs:
           psql "$APP_URL" -qc "SELECT count(*) FROM decision_cases" >/dev/null
           echo "일반 조회는 정상"
 
+      # 평가 세트가 기준에 미달하면 여기서 배포가 막힌다 (M5-03).
+      # 불변식(완주·조언·중복·단계)은 항상 게이트다. 폴백률 같은 품질 기준은
+      # 실제 모델이 붙었을 때만 게이트가 된다 — 목업 숫자로 품질을 주장할 수는 없다.
+      - name: 평가 세트
+        run: pnpm --filter @ethos/core-api eval
+
       # 배치는 멱등해야 한다. 두 번 돌려 같은 결과가 나오는지 본다.
       # check-question-queue는 큐가 비면 실패하는 것이 목적이므로,
       # 운영과 같은 조건이 되도록 며칠치를 먼저 채운다.

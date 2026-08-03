@@ -8,6 +8,7 @@
     "start": "tsx src/main.ts",
     "batch": "tsx src/batch/main.ts",
     "llm:check": "tsx src/llm/check.ts",
+    "eval": "tsx eval/run.ts",
     "build": "tsc --noEmit",
     "test": "vitest run",
     "seed": "tsx src/batch/seed.ts"
