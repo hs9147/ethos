@@ -15,7 +15,7 @@ macOS와 Linux를 모두 다룬다.
 
 | | 버전 | 비고 |
 |---|---|---|
-| Node.js | 22 이상 | |
+| Node.js | 22.13 이상 | 22.0~22.12에서는 `node:sqlite`가 없거나 플래그 뒤에 있어, 이를 전제하는 도구가 `ERR_UNKNOWN_BUILTIN_MODULE`로 죽는다 |
 | pnpm | 10 이상 | `corepack enable`로도 설치된다 |
 | PostgreSQL | 16 이상 + pgvector | 승인형 기억 검색에 pgvector가 필요하다 |
 | Python 3 | — | 아래 예시에서 JSON을 읽는 데만 쓴다. macOS에는 기본 포함 |
@@ -347,7 +347,7 @@ pnpm --filter @ethos/core-api batch expire-credits reconcile-wallets
 
 | # | 명령 | 통과 기준 |
 |---|---|---|
-| 1 | `node -v` · `pnpm -v` | v22 이상 · 10 이상 |
+| 1 | `node -v` · `pnpm -v` | v22.13 이상 · 10 이상 |
 | 2 | `pnpm install` | 오류 없음 |
 | 3 | `pnpm -r build` | 두 패키지 모두 `Done` (타입 검사) |
 | 4 | `pnpm db:migrate` | 두 번 돌려 둘 다 성공 (두 번째는 0건) |
@@ -381,6 +381,19 @@ pnpm --filter @ethos/core-api test
 | 흔한 함정 | pgvector 메이저 버전 불일치, 포트 5432 선점 | 기존 클러스터와 포트 충돌 |
 
 ## 문제 해결
+
+**`ERR_UNKNOWN_BUILTIN_MODULE: No such built-in module: node:sqlite`** — Node가 너무
+낮다. `node:sqlite`는 22.5.0에 들어왔고 22.13.0까지는 `--experimental-sqlite` 뒤에
+있었으므로, **22.0~22.12에서는 어느 쪽이든 이 오류가 난다.**
+
+```bash
+node -v                          # 22.13 이상이어야 한다
+node -e "require('node:sqlite')" # 같은 오류가 나면 Node 문제가 맞다
+which -a node                    # 여러 개가 깔려 다른 것이 잡히는 경우가 있다
+```
+
+nvm·asdf·Volta를 쓴다면 저장소 디렉터리에서 잡히는 버전을 확인한다. 이 저장소의 코드는
+`node:sqlite`를 쓰지 않지만, 도구 체인 중 하나가 쓰면 같은 오류로 멈춘다.
 
 **`connect ECONNREFUSED`** — PostgreSQL이 꺼져 있다. 방법별로 확인한다.
 

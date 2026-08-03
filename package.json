@@ -2,7 +2,7 @@
   "name": "ethos",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=22.13" },
   "scripts": {
     "build": "pnpm -r build",
     "test": "pnpm -r test",
