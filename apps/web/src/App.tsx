@@ -14,8 +14,9 @@ import { Login } from './Login.js';
 import { Today } from './Today.js';
 import { Decide } from './Decide.js';
 import { Review } from './Review.js';
+import { Memory } from './Memory.js';
 
-type Tab = 'today' | 'decide' | 'review';
+type Tab = 'today' | 'decide' | 'review' | 'memory';
 
 export function App() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -73,10 +74,14 @@ export function App() {
             <button aria-current={tab === 'review'} onClick={() => setTab('review')}>
               내 결정
             </button>
+            <button aria-current={tab === 'memory'} onClick={() => setTab('memory')}>
+              기억
+            </button>
           </nav>
           {tab === 'today' ? <Today /> : null}
           {tab === 'decide' ? <Decide onBalanceChange={setBalance} /> : null}
           {tab === 'review' ? <Review /> : null}
+          {tab === 'memory' ? <Memory /> : null}
         </>
       )}
 

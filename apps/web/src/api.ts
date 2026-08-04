@@ -58,6 +58,9 @@ const post = <T>(path: string, body?: unknown, headers?: Record<string, string>)
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     ...(headers ? { headers } : {}),
   });
+const patch = <T>(path: string, body: unknown) =>
+  request<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
+const del = <T>(path: string) => request<T>(path, { method: 'DELETE' });
 
 export interface DailyQuestion {
   id: string;
@@ -107,6 +110,22 @@ export interface DecisionDetail {
   }>;
 }
 
+export type MemoryScope = 'all' | 'family_business' | 'this_case';
+
+export interface Memory {
+  id: string;
+  kind: string;
+  summary: string;
+  scope: MemoryScope;
+  status: string;
+  source: string;
+  used_count: number;
+  approved_at: string | null;
+  /** null이면 기한 없음. 지났으면 회상에서 빠진 상태다. */
+  expires_at: string | null;
+  created_at: string;
+}
+
 /** 세션 엔드포인트는 질문과 진행 상황을 함께 준다. */
 export interface Turn {
   issued: Issued;
@@ -134,6 +153,16 @@ export const api = {
   caseDetail: (caseId: string) => get<DecisionDetail>(`/v1/decision-cases/${caseId}`),
   review: (caseId: string, input: { went_well: string; differed: string; next_check: string }) =>
     post<{ review_id: string }>(`/v1/decision-cases/${caseId}/reviews`, { kind: 'light', ...input }),
+
+  memories: () => get<{ memories: Memory[] }>('/v1/memories'),
+  proposeMemory: (summary: string) => post<Memory>('/v1/memories', { kind: 'principle', summary }),
+  approveMemory: (id: string, scope: MemoryScope) =>
+    post<Memory>(`/v1/memories/${id}/approve`, { scope }),
+  rejectMemory: (id: string) => post<{ status: string }>(`/v1/memories/${id}/reject`),
+  /** `expires_at: ''`는 기한 해제다 — 서버 계약이 그렇다. */
+  updateMemory: (id: string, changes: { summary?: string; scope?: MemoryScope; expires_at?: string }) =>
+    patch<Memory>(`/v1/memories/${id}`, changes),
+  deleteMemory: (id: string) => del<{ status: string }>(`/v1/memories/${id}`),
 
   createCase: (title: string) => post<{ id: string }>('/v1/decision-cases', { title }),
   startSession: (caseId: string, mode: 'quick' | 'deep', idempotencyKey: string) =>

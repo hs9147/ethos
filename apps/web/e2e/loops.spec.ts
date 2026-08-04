@@ -146,6 +146,10 @@ test.describe('유료 루프 — 결정', () => {
  * 회고율)의 대상이므로, 닿지 않으면 지표 자체가 의미를 잃는다.
  */
 test.describe('회고 루프', () => {
+  // 이 테스트도 대화를 완주한다. 답변 제출은 사용자당 분당 10회이고 완주 한 번이 5회를
+  // 쓰므로, 유료 루프와 계정을 나눠야 한 번의 실행이 한도에 딱 붙지 않는다.
+  test.use({ storageState: '.auth/review.json' });
+
   test('확정한 결정이 목록에 뜨고 회고를 남길 수 있다', async ({ page }) => {
     await useSeeded(page);
 
@@ -186,5 +190,57 @@ test.describe('회고 루프', () => {
     await page.getByRole('button', { name: '회고 저장' }).click();
 
     await expect(page.getByTestId('reviews')).toContainText('범위를 좁혀서 판단한 것');
+  });
+});
+
+/**
+ * 기억 루프 — 승인해야 쓰인다.
+ *
+ * 개인정보 안내문이 약속한 것을 화면에서 확인한다 (docs/manual/privacy.md "기억"):
+ * 후보는 승인 전까지 쓰이지 않고, 범위는 승인할 때 고르며, 문장을 고치고 지울 수 있다.
+ *
+ * 문장에 숫자를 넣지 않는다 — 13자리 숫자는 주민등록번호 패턴에 걸린다. 재실행
+ * 가능성은 문장 끝의 짧은 무작위 꼬리로 확보하고, 만든 기억은 테스트가 지운다.
+ */
+test.describe('기억 루프', () => {
+  test('적어 둔 원칙을 승인·수정·삭제할 수 있다', async ({ page }) => {
+    await useSeeded(page);
+    await page.getByRole('button', { name: '기억' }).click();
+
+    const tail = Math.random().toString(36).slice(2, 8).replace(/\d/g, 'x');
+    const principle = `가족 관계를 보존하되 역할 책임은 분명히 한다 ${tail}`;
+
+    await page.getByLabel('기억해 둘 원칙').fill(principle);
+    await page.getByRole('button', { name: '후보로 적어 두기' }).click();
+
+    // 후보 단계에서는 "저장된 기억"이 아니라 "승인 대기"에 있어야 한다.
+    await expect(page.getByTestId('candidates')).toContainText(principle);
+    // 승인된 기억이 하나도 없으면 목록 자체가 없다. 존재를 전제하지 않는 단언을 쓴다.
+    await expect(page.getByTestId('memories').getByText(principle)).toHaveCount(0);
+
+    // 범위는 승인할 때 고른다.
+    await page.getByLabel(`적용 범위 — ${principle}`).selectOption('family_business');
+    await page
+      .getByTestId('candidates')
+      .locator('li', { hasText: principle })
+      .getByRole('button', { name: '승인' })
+      .click();
+
+    const saved = page.getByTestId('memories').locator('li', { hasText: principle });
+    await expect(saved).toContainText('가족기업 결정에서만');
+    await expect(saved).toContainText('질문에 0번 쓰임');
+
+    // 고치기.
+    await saved.getByRole('button', { name: '고치기' }).click();
+    const fixed = `${principle} (고침)`;
+    await page.getByLabel(`문장 고치기 — ${principle}`).fill(fixed);
+    await page.getByRole('button', { name: '저장' }).click();
+    await expect(page.getByTestId('memories')).toContainText(fixed);
+
+    // 지우기는 두 번 눌러야 한다.
+    const edited = page.getByTestId('memories').locator('li', { hasText: fixed });
+    await edited.getByRole('button', { name: '지우기' }).click();
+    await edited.getByRole('button', { name: '정말 지우기' }).click();
+    await expect(page.getByTestId('memories').getByText(fixed)).toHaveCount(0);
   });
 });

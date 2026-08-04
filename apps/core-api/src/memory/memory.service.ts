@@ -31,6 +31,13 @@ export interface MemoryItem {
   confidence: number | null;
   used_count: number;
   approved_at: Date | null;
+  /**
+   * 유효기간. 지나면 search_memories()가 걸러내므로 질문에 쓰이지 않는다.
+   *
+   * 응답에 넣는 이유: 만료는 조용히 일어난다. 목록에 없으면 사용자는 자기가 걸어 둔
+   * 기한도, 그 기억이 이미 쓰이지 않고 있다는 사실도 알 수 없다.
+   */
+  expires_at: Date | null;
   created_at: Date;
 }
 
@@ -69,7 +76,7 @@ export class MemoryService {
          (user_id, kind, summary_enc, source, source_session, confidence, status, retention_until)
        VALUES ($1, $2, $3, $4, $5, $6, 'candidate', now() + ($7 || ' days')::interval)
        RETURNING id, kind, status::text, source, scope, confidence, used_count,
-                 approved_at, created_at`,
+                 approved_at, expires_at, created_at`,
       [
         userId,
         input.kind,
@@ -99,7 +106,7 @@ export class MemoryService {
             SET status = 'approved', approved_at = now(), scope = $3, retention_until = NULL
           WHERE id = $1 AND user_id = $2
           RETURNING id, kind, status::text, source, scope, confidence, used_count,
-                    approved_at, created_at`,
+                    approved_at, expires_at, created_at`,
         [memoryId, userId, scope],
       );
       await client.query(
@@ -142,7 +149,7 @@ export class MemoryService {
                                   ELSE $5::timestamptz END
           WHERE id = $1 AND user_id = $2
           RETURNING id, kind, status::text, source, scope, confidence, used_count,
-                    approved_at, created_at`,
+                    approved_at, expires_at, created_at`,
         [
           memoryId,
           userId,
@@ -179,7 +186,7 @@ export class MemoryService {
   async list(userId: string, status?: string): Promise<MemoryItem[]> {
     const { rows } = await this.db.query<MemoryItem & { summary_enc: Buffer }>(
       `SELECT id, kind, summary_enc, status::text, source, scope, confidence,
-              used_count, approved_at, created_at
+              used_count, approved_at, expires_at, created_at
          FROM memory_items
         WHERE user_id = $1 AND deleted_at IS NULL
           AND ($2::text IS NULL OR status::text = $2)
@@ -247,7 +254,7 @@ export class MemoryService {
   private async owned(userId: string, memoryId: string): Promise<MemoryItem> {
     const { rows } = await this.db.query<MemoryItem & { summary_enc: Buffer }>(
       `SELECT id, kind, summary_enc, status::text, source, scope, confidence,
-              used_count, approved_at, created_at
+              used_count, approved_at, expires_at, created_at
          FROM memory_items WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL`,
       [memoryId, userId],
     );

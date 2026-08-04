@@ -203,6 +203,30 @@ describe('만료와 파기', () => {
 
     expect(await memories.recall(userId, PRINCIPLE)).toHaveLength(0);
   });
+
+  /**
+   * 만료는 조용히 일어난다 — 기한이 지나면 회상에서 빠질 뿐 아무 통보도 없다.
+   * 그래서 걸어 둔 기한이 목록에 보여야 한다. 보이지 않으면 사용자는 자기 기억이
+   * 이미 쓰이지 않고 있다는 것을 알 방법이 없다.
+   */
+  it('걸어 둔 유효기간은 목록에서 보이고, 해제할 수 있다', async () => {
+    const { userId } = await createUser();
+    const candidate = await memories.propose(userId, {
+      kind: 'principle',
+      summary: PRINCIPLE,
+      source: 'user_input',
+    });
+    await memories.approve(userId, candidate.id);
+    expect(candidate.expires_at).toBeNull();
+
+    await memories.update(userId, candidate.id, { expiresAt: '2030-01-01T00:00:00Z' });
+    const [withExpiry] = await memories.list(userId);
+    expect(withExpiry.expires_at?.toISOString()).toBe('2030-01-01T00:00:00.000Z');
+
+    await memories.update(userId, candidate.id, { expiresAt: '' });
+    const [cleared] = await memories.list(userId);
+    expect(cleared.expires_at).toBeNull();
+  });
 });
 
 describe('사용 이력', () => {

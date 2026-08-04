@@ -4,10 +4,9 @@
  * 화면 단위 테스트로 렌더링만 확인하면 "붙였다고 주장하는지"만 보게 된다. 여기서
  * 확인하려는 것은 제품의 두 루프가 실제로 끝까지 도는가이므로, API와 DB가 함께 떠 있어야 한다.
  *
- * 전제: core-api가 3000번 포트에 떠 있고 마이그레이션과 시드가 끝나 있다.
- * `pnpm --filter @ethos/web test`를 돌리기 전에 아래를 준비한다.
+ * 전제: 마이그레이션이 끝난 DB 위에 core-api가 3000번 포트에 떠 있다.
+ * 시드(오늘의 질문·크레딧)는 setup 프로젝트가 넣는다.
  *
- *   pnpm --filter @ethos/core-api seed <이메일>
  *   pnpm --filter @ethos/core-api start
  */
 import { defineConfig, devices } from '@playwright/test';
@@ -24,6 +23,7 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined },
   },
   // 로그인은 IP당 분당 10회다. 시드 계정 세션을 한 번 만들어 재사용한다.
+  // 기본 storageState는 `guide@example.com`이고, 회고 루프만 자기 계정으로 갈아탄다.
   projects: [
     { name: 'setup', testMatch: /auth\.setup\.ts/ },
     {
