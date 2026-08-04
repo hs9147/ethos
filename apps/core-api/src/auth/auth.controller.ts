@@ -7,7 +7,7 @@ import { Body, Controller, Get, Inject, Post, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { z } from 'zod';
 import { ApiError } from '../common/errors.js';
-import { AuthService, SESSION_TTL_MS } from './auth.service.js';
+import { AuthService, REAUTH_WINDOW_MS, SESSION_TTL_MS } from './auth.service.js';
 import { Auth, AuthedRequest, Public, SESSION_COOKIE, type AuthContext } from './auth.guard.js';
 import { DevIdentityProvider, type IdentityProvider } from './identity-provider.js';
 import { LIMITS, RateLimit } from '../common/rate-limit.guard.js';
@@ -39,6 +39,22 @@ export class AuthController {
       path: '/',
     });
     return { user_id: context.userId, tenant_id: context.tenantId };
+  }
+
+  /**
+   * 재인증. 내보내기·삭제 앞의 `REAUTH_REQUIRED` 벽을 여는 유일한 문이다.
+   *
+   * 이 문이 없으면 세션 수명(14일)과 재인증 창(10분)의 차이만큼, 즉 세션 대부분의
+   * 시간 동안 사용자는 자기 데이터를 내보내지도 계정을 지우지도 못한다.
+   */
+  @RateLimit(LIMITS.reauth)
+  @Post('reauth')
+  async reauth(@Auth() auth: AuthContext, @Body() body: unknown) {
+    const parsed = loginSchema.safeParse(body);
+    if (!parsed.success) throw new ApiError('VALIDATION_FAILED', '재인증 요청이 올바르지 않습니다.');
+
+    const reauthAt = await this.auth.reauthenticate(this.provider, auth, parsed.data.code);
+    return { valid_until: new Date(reauthAt.getTime() + REAUTH_WINDOW_MS).toISOString() };
   }
 
   @Get('me')

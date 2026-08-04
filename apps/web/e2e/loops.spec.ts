@@ -8,7 +8,19 @@
  * 설계가 약속한 것이 화면에서도 지켜지는가다 — 공유 기본 꺼짐, 비용 사전 고지,
  * "왜 이 질문인가"의 상시 접근.
  */
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+
+const REPO_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
+
+/** 운영에서는 스케줄러가 돌린다. 테스트는 기다리는 대신 직접 돌린다. */
+function runBatch(job: string): void {
+  execFileSync('pnpm', ['--filter', '@ethos/core-api', 'batch', job], {
+    cwd: REPO_ROOT,
+    stdio: 'pipe',
+  });
+}
 
 /**
  * 무료 루프는 매번 새 계정으로 돈다.
@@ -242,5 +254,57 @@ test.describe('기억 루프', () => {
     await edited.getByRole('button', { name: '지우기' }).click();
     await edited.getByRole('button', { name: '정말 지우기' }).click();
     await expect(page.getByTestId('memories').getByText(fixed)).toHaveCount(0);
+  });
+});
+
+/**
+ * 내 데이터 — 동의·내보내기·계정 삭제.
+ *
+ * 계정을 실제로 지우므로 **매번 새 계정**으로 돈다. 시드 계정으로 돌리면 뒤이은
+ * 실행이 로그인부터 막힌다.
+ */
+test.describe('내 데이터', () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test('동의를 바꾸고, 내보내기를 받고, 계정을 지운다', async ({ page }) => {
+    await login(page, freshEmail());
+    await page.getByRole('button', { name: '내 데이터' }).click();
+
+    // 서비스 제공 동의는 끌 수 없다는 것이 화면에서 드러나야 한다 — 끄는 시늉을 하게
+    // 해 놓고 서버가 거절하는 것보다 낫다.
+    const service = page.getByRole('checkbox', { name: '서비스 제공' });
+    await expect(service).toBeChecked();
+    await expect(service).toBeDisabled();
+
+    // 장기 기억은 거부해도 핵심 기능을 쓴다. 기본은 꺼져 있다.
+    // check()가 아니라 click()인 이유: 이 체크박스는 서버 응답을 받아야 켜진다.
+    // check()는 누른 직후의 상태를 보고 실패시키므로 왕복을 기다려 주지 않는다.
+    const longTerm = page.getByRole('checkbox', { name: '장기 기억' });
+    await expect(longTerm).not.toBeChecked();
+    await longTerm.click();
+    await expect(longTerm).toBeChecked();
+
+    // 내보내기는 비동기다. 요청 직후에는 준비 중이어야 한다.
+    await page.getByRole('button', { name: '내보내기 요청' }).click();
+    await expect(page.getByTestId('export-status')).toContainText('준비 중');
+
+    runBatch('process-exports');
+    await page.getByRole('button', { name: '상태 확인' }).click();
+    await expect(page.getByTestId('export-status')).toContainText('준비되었습니다');
+
+    // 화면에 펼치는 것이 아니라 파일로 받아야 한다.
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: '내려받기' }).click();
+    expect((await download).suggestedFilename()).toContain('ethos-export');
+
+    // 삭제는 두 단계다. 한 번에 지워지면 안 된다.
+    await page.getByRole('button', { name: '계정 삭제' }).click();
+    await expect(page.getByTestId('deletion-accepted')).toHaveCount(0);
+    await page.getByRole('button', { name: '정말 계정을 삭제' }).click();
+
+    // 유예를 "30일 뒤"라고만 하면 언제인지 세어 봐야 한다. 날짜로 못박아야 한다.
+    await expect(page.getByTestId('deletion-accepted')).toContainText(
+      /실제 파기는 \d{4}-\d{2}-\d{2}에/,
+    );
   });
 });

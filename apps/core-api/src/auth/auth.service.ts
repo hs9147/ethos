@@ -156,6 +156,49 @@ export class AuthService {
     await this.db.query('UPDATE auth_sessions SET reauth_at = now() WHERE id = $1', [sessionId]);
   }
 
+  /**
+   * 재인증. 민감 작업 직전에 "지금 이 사람이 맞는가"를 다시 확인한다.
+   *
+   * **새 세션을 만들지 않는다.** 로그인으로 대신하면 쓰던 세션이 갈아엎히므로,
+   * 사용자는 하던 일을 잃고 화면은 처음부터 다시 시작한다. 여기서 올리는 것은
+   * 지금 세션의 `reauth_at` 하나다.
+   *
+   * **계정을 만들지 않는다.** 로그인 경로와 달리 `provision()`을 부르지 않는다 —
+   * 재인증은 이미 있는 신원을 확인하는 것이지 새로 만드는 것이 아니다.
+   *
+   * 확인한 신원이 지금 로그인한 사용자와 **같아야** 한다. 다르면 남의 자격증명으로
+   * 내 세션의 민감 작업 문을 여는 셈이 된다. 실패 사유는 구분하지 않는다 —
+   * "코드가 틀렸다"와 "남의 코드다"를 나눠 주면 계정 존재 여부가 새어 나간다.
+   */
+  async reauthenticate(
+    provider: IdentityProvider,
+    context: AuthContext,
+    code: string,
+  ): Promise<Date> {
+    const failed = () => new ApiError('UNAUTHENTICATED', '재인증에 실패했습니다.');
+
+    const identity = await provider.verify(code).catch(() => {
+      throw failed();
+    });
+
+    const { rows: linked } = await this.db.query<{ user_id: string }>(
+      'SELECT user_id FROM identity_links WHERE provider = $1 AND subject = $2',
+      [identity.provider, identity.subject],
+    );
+    if (linked.length === 0 || linked[0].user_id !== context.userId) throw failed();
+
+    const { rows } = await this.db.query<{ reauth_at: Date }>(
+      `UPDATE auth_sessions SET reauth_at = now()
+        WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL AND expires_at > now()
+        RETURNING reauth_at`,
+      [context.sessionId, context.userId],
+    );
+    if (rows.length === 0) throw failed();
+
+    await this.audit(context.userId, 'reauth', 'auth_session', context.sessionId);
+    return rows[0].reauth_at;
+  }
+
   async logout(token: string): Promise<void> {
     await this.db.query(
       'UPDATE auth_sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL',

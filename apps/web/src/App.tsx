@@ -15,8 +15,9 @@ import { Today } from './Today.js';
 import { Decide } from './Decide.js';
 import { Review } from './Review.js';
 import { Memory } from './Memory.js';
+import { MyData } from './MyData.js';
 
-type Tab = 'today' | 'decide' | 'review' | 'memory';
+type Tab = 'today' | 'decide' | 'review' | 'memory' | 'data';
 
 export function App() {
   const [userId, setUserId] = useState<string | null>(null);
@@ -77,11 +78,16 @@ export function App() {
             <button aria-current={tab === 'memory'} onClick={() => setTab('memory')}>
               기억
             </button>
+            <button aria-current={tab === 'data'} onClick={() => setTab('data')}>
+              내 데이터
+            </button>
           </nav>
           {tab === 'today' ? <Today /> : null}
           {tab === 'decide' ? <Decide onBalanceChange={setBalance} /> : null}
           {tab === 'review' ? <Review /> : null}
           {tab === 'memory' ? <Memory /> : null}
+          {/* 삭제하면 서버가 세션을 끊는다. 화면도 로그인 전으로 돌아가야 한다. */}
+          {tab === 'data' ? <MyData onDeleted={() => setUserId(null)} /> : null}
         </>
       )}
 

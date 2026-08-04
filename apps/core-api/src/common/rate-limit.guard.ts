@@ -38,6 +38,8 @@ export const LIMITS = {
   vote: { limit: 30, windowSec: 60, scope: 'user' } as RateLimitSpec,
   orderCreate: { limit: 3, windowSec: 60, scope: 'user' } as RateLimitSpec,
   login: { limit: 10, windowSec: 60, scope: 'ip' } as RateLimitSpec,
+  /** 로그인보다 빡빡하다 — 이미 세션이 있는 상태라 자동화된 시도가 더 싸다. */
+  reauth: { limit: 5, windowSec: 60, scope: 'user' } as RateLimitSpec,
 } as const;
 
 @Injectable()

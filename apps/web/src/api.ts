@@ -110,6 +110,21 @@ export interface DecisionDetail {
   }>;
 }
 
+export interface Consent {
+  purpose: string;
+  granted_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface ExportRecord {
+  id: string;
+  status: string;
+  requested_at: string;
+  ready_at: string | null;
+  expires_at: string | null;
+  byte_size: number | null;
+}
+
 export type MemoryScope = 'all' | 'family_business' | 'this_case';
 
 export interface Memory {
@@ -135,9 +150,30 @@ export interface Turn {
 }
 
 export const api = {
-  me: () => get<{ user_id: string; tenant_id: string }>('/v1/auth/me'),
+  me: () =>
+    get<{ user_id: string; tenant_id: string; reauth_required_for_sensitive: boolean }>(
+      '/v1/auth/me',
+    ),
   login: (code: string) => post<{ user_id: string }>('/v1/auth/login', { code }),
   logout: () => post<void>('/v1/auth/logout'),
+  /** 민감 작업 앞의 REAUTH_REQUIRED를 여는 문. 세션은 그대로 유지된다. */
+  reauth: (code: string) => post<{ valid_until: string }>('/v1/auth/reauth', { code }),
+
+  consents: () => get<{ consents: Consent[] }>('/v1/consents'),
+  setConsent: (purpose: string, granted: boolean) =>
+    request<{ purpose: string; granted: boolean }>(`/v1/consents/${purpose}`, {
+      method: 'PUT',
+      body: JSON.stringify({ granted }),
+    }),
+
+  requestExport: () => post<ExportRecord>('/v1/exports'),
+  exportStatus: (id: string) => get<ExportRecord>(`/v1/exports/${id}`),
+  downloadExport: (id: string) => get<unknown>(`/v1/exports/${id}/download`),
+  deleteAccount: (communityAnswers: 'delete' | 'detach') =>
+    request<{ status: string; purge_after: string; community_answers_affected: number }>('/v1/me', {
+      method: 'DELETE',
+      body: JSON.stringify({ community_answers: communityAnswers }),
+    }),
 
   today: () => get<{ question: DailyQuestion; answer_count: number }>('/v1/community/today'),
   writeAnswer: (input: { question_id: string; body: string; share: boolean; display_name?: string }) =>

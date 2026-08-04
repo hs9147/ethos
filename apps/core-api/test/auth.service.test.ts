@@ -136,3 +136,84 @@ describe('재인증 게이트', () => {
     expect(() => auth.assertFreshAuth(fresh)).not.toThrow();
   });
 });
+
+/**
+ * 재인증 경로.
+ *
+ * 명세는 내보내기·삭제 앞에 `REAUTH_REQUIRED` 벽을 세운다. 이 문이 없으면
+ * 세션 수명(14일)과 재인증 창(10분)의 차이만큼 사용자는 자기 데이터를 내보내지도
+ * 계정을 지우지도 못한다.
+ */
+describe('재인증', () => {
+  /** 재인증 창을 지난 세션을 만든다. */
+  async function stale() {
+    const address = email();
+    const { token, context } = await auth.login(provider, address);
+    await core.query(
+      "UPDATE auth_sessions SET reauth_at = now() - interval '1 hour' WHERE id = $1",
+      [context.sessionId],
+    );
+    return { address, token, context: await auth.resolve(token) };
+  }
+
+  it('같은 신원으로 재인증하면 민감 작업이 다시 열린다', async () => {
+    const { address, token, context } = await stale();
+    expect(() => auth.assertFreshAuth(context)).toThrow();
+
+    await auth.reauthenticate(provider, context, address);
+
+    const fresh = await auth.resolve(token);
+    expect(() => auth.assertFreshAuth(fresh)).not.toThrow();
+  });
+
+  /** 세션을 갈아엎으면 사용자는 하던 일을 잃는다. 올리는 것은 reauth_at 하나다. */
+  it('새 세션을 만들지 않는다', async () => {
+    const { address, context } = await stale();
+    const { rows: before } = await core.query<{ count: string }>(
+      'SELECT count(*) FROM auth_sessions WHERE user_id = $1',
+      [context.userId],
+    );
+
+    await auth.reauthenticate(provider, context, address);
+
+    const { rows: after } = await core.query<{ count: string }>(
+      'SELECT count(*) FROM auth_sessions WHERE user_id = $1',
+      [context.userId],
+    );
+    expect(after[0].count).toBe(before[0].count);
+  });
+
+  it('남의 자격증명으로는 내 세션이 열리지 않는다', async () => {
+    const { context } = await stale();
+    const stranger = email();
+    await auth.login(provider, stranger);
+
+    await expect(auth.reauthenticate(provider, context, stranger)).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+    });
+    expect(() => auth.assertFreshAuth(context)).toThrow();
+  });
+
+  /** 재인증은 있는 신원을 확인하는 것이지 새로 만드는 것이 아니다. */
+  it('처음 보는 신원으로는 계정이 생기지 않는다', async () => {
+    const { context } = await stale();
+    const unknown = email();
+
+    await expect(auth.reauthenticate(provider, context, unknown)).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+    });
+    const { rows } = await core.query('SELECT 1 FROM identity_links WHERE subject = $1', [
+      `dev:${unknown}`,
+    ]);
+    expect(rows).toHaveLength(0);
+  });
+
+  it('로그아웃한 세션은 재인증되지 않는다', async () => {
+    const { address, token, context } = await stale();
+    await auth.logout(token);
+
+    await expect(auth.reauthenticate(provider, context, address)).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+    });
+  });
+});
