@@ -296,15 +296,14 @@ export class AdminService {
     operatorId: string,
     input: { question: string; questionType: string; publishDate: string },
   ): Promise<QueuedQuestion> {
-    const { rows } = await this.community.query<{ id: string }>(
-      `INSERT INTO daily_questions (question, question_type, publish_date)
-       SELECT $1, $2, $3::date WHERE $3::date >= current_date
-       ON CONFLICT (publish_date) DO NOTHING
-       RETURNING id`,
+    // 앱 역할에는 daily_questions INSERT 권한이 없다 — 앱이 마음대로 질문을 만들 수
+    // 없어야 하기 때문이다. 발행은 이 함수만 통과한다 (community/0003).
+    const { rows } = await this.community.query<{ id: string | null }>(
+      'SELECT publish_daily_question($1, $2, $3::date) AS id',
       [input.question, input.questionType, input.publishDate],
     );
 
-    if (rows.length === 0) {
+    if (rows[0].id === null) {
       const taken = await this.community.query(
         'SELECT 1 FROM daily_questions WHERE publish_date = $1::date',
         [input.publishDate],
@@ -326,11 +325,11 @@ export class AdminService {
 
   /** 예약 취소. 오늘 것과 이미 지난 것은 취소할 수 없다 — 답변이 달려 있다. */
   async unscheduleQuestion(operatorId: string, id: string): Promise<void> {
-    const { rowCount } = await this.community.query(
-      'DELETE FROM daily_questions WHERE id = $1 AND publish_date > current_date',
+    const { rows } = await this.community.query<{ deleted: boolean }>(
+      'SELECT unpublish_daily_question($1) AS deleted',
       [id],
     );
-    if (!rowCount) {
+    if (!rows[0].deleted) {
       throw new ApiError('INVALID_STATE', '아직 발행되지 않은 질문만 취소할 수 있습니다.');
     }
     await this.audit(operatorId, 'unschedule_question', 'daily_question', id);

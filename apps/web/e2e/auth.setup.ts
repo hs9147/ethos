@@ -22,15 +22,16 @@ const ACCOUNTS = [
   { email: process.env.E2E_EMAIL ?? 'guide@example.com', state: '.auth/seeded.json' },
   /** 회고 루프 전용. 대화를 완주하므로 답변 예산을 혼자 쓴다. */
   { email: 'e2e-review@example.com', state: '.auth/review.json' },
+  /** 운영자. 첫 운영자를 만들 다른 방법이 없어 시드가 권한까지 넣는다. */
+  { email: 'e2e-ops@example.com', state: '.auth/ops.json', operator: true },
 ];
 
 for (const account of ACCOUNTS) {
   setup(`시드 계정 준비 — ${account.email}`, async ({ page }) => {
     // 계정을 만들고 크레딧을 채운다. 이미 있으면 잔액만 올라간다.
-    execFileSync('pnpm', ['--filter', '@ethos/core-api', 'seed', account.email], {
-      cwd: REPO_ROOT,
-      stdio: 'pipe',
-    });
+    const args = ['--filter', '@ethos/core-api', 'seed', account.email];
+    if (account.operator) args.push('--operator=admin');
+    execFileSync('pnpm', args, { cwd: REPO_ROOT, stdio: 'pipe' });
 
     await page.goto('/');
     await page.getByLabel('이메일').fill(account.email);

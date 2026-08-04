@@ -73,6 +73,10 @@ SELECT reason, count(*), min(created_at) AS oldest
 `check-question-queue` 잡이 오늘·내일이 비면 실패하므로 1번에서 이미 걸린다. 다만
 **`depth`가 7 미만이면 그날 채운다** — 실패로 알게 되는 시점은 이미 늦다.
 
+운영 화면(웹 **운영** 탭)이 이 판단을 대신 해 준다 — `depth`가 7 미만이면 "오늘
+채웁니다"라고 말하고, 비어 있는 첫 날을 예약 폼에 미리 넣어 준다. 화면이 없는 환경에서는
+직접 부른다.
+
 ```bash
 curl -sf -H "<운영자 세션>" https://<host>/v1/admin/community/questions?days=14 \
   | jq '{depth, first_gap}'

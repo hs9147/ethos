@@ -16,14 +16,16 @@ import { Decide } from './Decide.js';
 import { Review } from './Review.js';
 import { Memory } from './Memory.js';
 import { MyData } from './MyData.js';
+import { Operator } from './Operator.js';
 
-type Tab = 'today' | 'decide' | 'review' | 'memory' | 'data';
+type Tab = 'today' | 'decide' | 'review' | 'memory' | 'data' | 'ops';
 
 export function App() {
   const [userId, setUserId] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
   const [tab, setTab] = useState<Tab>('today');
   const [balance, setBalance] = useState<number | null>(null);
+  const [operator, setOperator] = useState(false);
 
   useEffect(() => {
     api
@@ -40,6 +42,19 @@ export function App() {
     }
     api.wallet().then((w) => setBalance(w.balance)).catch(() => setBalance(null));
   }, [userId, tab]);
+
+  // 운영자인지 묻는 엔드포인트는 없다. 권한이 없으면 404가 오도록 설계했기 때문이다
+  // (운영 화면의 존재 자체를 노출하지 않는다). 그래서 플래그를 묻는 대신 불러 본다.
+  useEffect(() => {
+    if (!userId) {
+      setOperator(false);
+      return;
+    }
+    api
+      .adminQuestionQueue(1)
+      .then(() => setOperator(true))
+      .catch(() => setOperator(false));
+  }, [userId]);
 
   if (checking) return <main aria-busy="true">확인 중…</main>;
 
@@ -81,6 +96,11 @@ export function App() {
             <button aria-current={tab === 'data'} onClick={() => setTab('data')}>
               내 데이터
             </button>
+            {operator ? (
+              <button aria-current={tab === 'ops'} onClick={() => setTab('ops')}>
+                운영
+              </button>
+            ) : null}
           </nav>
           {tab === 'today' ? <Today /> : null}
           {tab === 'decide' ? <Decide onBalanceChange={setBalance} /> : null}
@@ -88,6 +108,7 @@ export function App() {
           {tab === 'memory' ? <Memory /> : null}
           {/* 삭제하면 서버가 세션을 끊는다. 화면도 로그인 전으로 돌아가야 한다. */}
           {tab === 'data' ? <MyData onDeleted={() => setUserId(null)} /> : null}
+          {tab === 'ops' && operator ? <Operator /> : null}
         </>
       )}
 

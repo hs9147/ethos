@@ -367,4 +367,45 @@ describe('오늘의 질문 큐', () => {
       code: 'INVALID_STATE',
     });
   });
+
+  /**
+   * 이 스위트는 소유자로 붙기 때문에 권한 경계를 그냥 지나친다. 실제 앱은
+   * `ethos_app`으로 붙는데, 그 역할에는 daily_questions INSERT/DELETE 권한이 없다 —
+   * 앱이 마음대로 질문을 만들거나 지울 수 없어야 하기 때문이다. 그래서 발행 경로는
+   * SECURITY DEFINER 함수 하나뿐이고(community/0003), 그 사실을 여기서 못박는다.
+   *
+   * 이걸 확인하지 않았기 때문에 발행 엔드포인트가 `500 permission denied`인 채로
+   * 테스트를 통과하고 있었다.
+   */
+  it('앱 역할은 직접 넣지 못하고 발행 함수로만 넣는다', async () => {
+    const attempt = async (sql: string): Promise<string> =>
+      community
+        .tx(async (client) => {
+          await client.query('SET LOCAL ROLE ethos_app');
+          await client.query(sql);
+          return 'allowed';
+        })
+        .catch((err: Error) => err.message);
+
+    const direct = await attempt(
+      `INSERT INTO daily_questions (question, question_type, publish_date)
+       VALUES ('직접 넣은 질문입니다', 'identity', current_date + 40)`,
+    );
+    expect(direct).toMatch(/permission denied/i);
+
+    const viaFunction = await attempt(
+      `SELECT publish_daily_question('함수로 넣은 질문입니다', 'identity', current_date + 40)`,
+    );
+    expect(viaFunction).toBe('allowed');
+
+    const removed = await attempt(
+      `SELECT unpublish_daily_question(
+         (SELECT id FROM daily_questions WHERE publish_date = current_date + 40))`,
+    );
+    expect(removed).toBe('allowed');
+    const { rowCount } = await community.query(
+      'SELECT 1 FROM daily_questions WHERE publish_date = current_date + 40',
+    );
+    expect(rowCount).toBe(0);
+  });
 });

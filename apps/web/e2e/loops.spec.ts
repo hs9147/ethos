@@ -308,3 +308,59 @@ test.describe('내 데이터', () => {
     );
   });
 });
+
+/**
+ * 운영자 화면.
+ *
+ * 확인하려는 것은 목록이 뜨는가가 아니라 **점검표의 기준값을 화면이 기억하는가**다
+ * (docs/runbook/oncall-checklist.md). 숫자만 보여 주고 판단을 사람에게 떠넘기면
+ * 온콜은 점검표를 다시 펼쳐야 하고, 그러면 화면이 있으나 마나다.
+ */
+test.describe('운영자 화면', () => {
+  test('일반 계정에는 운영 탭이 없다', async ({ page }) => {
+    await useSeeded(page);
+    await expect(page.getByRole('button', { name: '내 데이터' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '운영' })).toHaveCount(0);
+  });
+
+  test.describe('운영자 계정', () => {
+    test.use({ storageState: '.auth/ops.json' });
+
+    test('질문 큐의 기준값을 알려 주고, 빈 날을 채우고 되돌릴 수 있다', async ({ page }) => {
+      await useSeeded(page);
+      await page.getByRole('button', { name: '운영' }).click();
+
+      // 시드는 오늘부터 3일치를 발행한다 — 점검표 기준(7일) 미만이므로 화면이
+      // "오늘 채웁니다"라고 말해야 한다. 숫자만 보여 주면 안 된다.
+      await expect(page.getByTestId('queue-status')).toContainText('오늘 채웁니다');
+
+      // 빈 날은 예약 폼에 미리 들어가 있어야 한다. 손으로 옮겨 적다 틀리면
+      // 채웠다고 생각한 날이 그대로 빈다.
+      const date = page.getByLabel('발행일');
+      const gap = await date.inputValue();
+      expect(gap).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+      const text = `오늘 미룬 결정은 무엇인가요 ${Math.random().toString(36).slice(2, 7).replace(/\d/g, 'x')}`;
+      await page.getByLabel('질문').fill(text);
+      await page.getByRole('button', { name: '예약' }).click();
+
+      const scheduled = page.getByTestId('question-queue').locator('li', { hasText: text });
+      await expect(scheduled).toContainText(gap);
+
+      // 답변이 없는 질문은 되돌릴 수 있어야 한다.
+      await scheduled.getByRole('button', { name: '취소' }).click();
+      await expect(page.getByTestId('question-queue').getByText(text)).toHaveCount(0);
+    });
+
+    test('신고 큐와 품질 지표가 함께 보인다', async ({ page }) => {
+      await useSeeded(page);
+      await page.getByRole('button', { name: '운영' }).click();
+
+      await expect(page.getByTestId('quality')).toContainText('유용성 평균');
+      // 신고가 없으면 없다고 말한다. 빈 목록을 두면 못 불러온 것과 구분되지 않는다.
+      const empty = page.getByTestId('reports-empty');
+      const list = page.getByTestId('reports');
+      expect((await empty.count()) + (await list.count())).toBe(1);
+    });
+  });
+});

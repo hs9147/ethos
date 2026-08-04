@@ -50,6 +50,7 @@ CHROMIUM_PATH=/opt/pw-browsers/chromium-1194/chrome-linux/chrome \
 | 매번 새 계정 | 무료 루프 | 한 질문에 답변은 한 번이라(설계된 제약) 같은 계정으로 두 번 못 돈다 |
 | `guide@example.com` | 유료·기억 루프 | 크레딧이 필요하다 |
 | `e2e-review@example.com` | 회고 루프 | 대화 완주가 답변 5회를 쓴다 — 유료 루프와 합치면 분당 10회에 딱 붙는다 |
+| `e2e-ops@example.com` | 운영자 화면 | 운영자 권한이 필요하다. 시드가 `--operator=admin`으로 넣는다 |
 
 로그인은 IP당 분당 10회다. 시드 계정은 setup이 한 번만 로그인해 세션을 재사용한다.
 
@@ -59,7 +60,9 @@ CHROMIUM_PATH=/opt/pw-browsers/chromium-1194/chrome-linux/chrome \
 
 ## 아직 없는 것
 
-- **운영자 화면.** API는 있고 화면이 없다.
+- **운영자 화면의 원문 열람.** `POST /v1/admin/messages/:id/unlock`은 일부러 넣지
+  않았다 — 사유를 적어야 열리고 그 기록이 먼저 남는 작업인데, 목록 옆 버튼으로 만들면
+  열람이 일상적인 동작이 된다. 운영자 부여·회수와 감사 조회도 같은 이유로 API로만 둔다.
 - **대화 중 기억 후보 제안.** 안내문은 "대화에서 원칙으로 보이는 것이 나오면 후보로
   제안됩니다"라고 하지만(`docs/manual/privacy.md`), 지금 후보는 사용자가 직접 적은 것만
   생긴다. 그래서 기억 화면의 "승인 대기"는 대개 비어 있다.

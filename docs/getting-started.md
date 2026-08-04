@@ -440,14 +440,12 @@ curl -s -b $J localhost:3000/v1/credits/wallet       # 환원되어 원래대로
 
 ## 6. 운영자 기능
 
-운영자 권한은 DB에서 직접 부여한다(첫 운영자를 만들 다른 방법이 없다).
-이후에는 `POST /v1/admin/operators`로 부여할 수 있다.
+첫 운영자를 만들 다른 방법이 없다 — 권한 부여 API 자체가 운영자를 요구하기 때문이다.
+시드가 그 자리를 맡는다(시드는 production에서 실행이 거부된다). 이후에는
+`POST /v1/admin/operators`로 부여할 수 있다.
 
 ```bash
-U=$(curl -s -b $J localhost:3000/v1/auth/me | python3 -c "import sys,json;print(json.load(sys.stdin)['user_id'])")
-psql "$CORE_DATABASE_URL" -c \
-  "INSERT INTO operators (user_id, role) VALUES ('$U','admin')
-   ON CONFLICT (user_id) DO UPDATE SET role='admin', revoked_at=NULL;"
+pnpm --filter @ethos/core-api seed you@example.com 30 --operator=admin
 
 curl -s -b $J localhost:3000/v1/admin/moderation/reports
 curl -s -b $J "localhost:3000/v1/admin/quality/questions?days=365"

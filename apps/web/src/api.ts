@@ -125,6 +125,44 @@ export interface ExportRecord {
   byte_size: number | null;
 }
 
+export interface Report {
+  report_id: string;
+  answer_id: string;
+  reason: string;
+  detail: string | null;
+  status: string;
+  created_at: string;
+  body: string;
+  answer_status: string;
+  vote_count: number;
+}
+
+export interface QueuedQuestion {
+  id: string;
+  question: string;
+  question_type: string;
+  publish_date: string;
+  answer_count: number;
+}
+
+export interface QuestionQueue {
+  /** 오늘부터 연속으로 채워진 날 수. 0이면 오늘 무료 기능이 멈춰 있다. */
+  depth: number;
+  first_gap: string | null;
+  questions: QueuedQuestion[];
+}
+
+export interface QualityMetrics {
+  questions_asked: number;
+  answered: number;
+  skipped: number;
+  fallback_rate: number;
+  duplicate_rate: number;
+  usefulness_avg: number | null;
+  by_stage: Array<{ stage: string; asked: number; answered: number }>;
+  safety_events: Array<{ risk_level: string; count: number }>;
+}
+
 export type MemoryScope = 'all' | 'family_business' | 'this_case';
 
 export interface Memory {
@@ -199,6 +237,27 @@ export const api = {
   updateMemory: (id: string, changes: { summary?: string; scope?: MemoryScope; expires_at?: string }) =>
     patch<Memory>(`/v1/memories/${id}`, changes),
   deleteMemory: (id: string) => del<{ status: string }>(`/v1/memories/${id}`),
+
+  /**
+   * 운영 API. 권한이 없으면 403이 아니라 **404**가 온다 — 운영 화면의 존재 자체를
+   * 노출하지 않기 위해서다. 그래서 화면은 플래그를 묻지 않고 직접 불러 본다.
+   */
+  adminQuestionQueue: (days = 14) =>
+    get<QuestionQueue>(`/v1/admin/community/questions?days=${days}`),
+  adminScheduleQuestion: (input: {
+    question: string;
+    question_type: string;
+    publish_date: string;
+  }) => post<{ id: string }>('/v1/admin/community/questions', input),
+  adminCancelQuestion: (id: string) =>
+    post<{ status: string }>(`/v1/admin/community/questions/${id}/cancel`),
+  adminReports: (status = 'open') =>
+    get<{ reports: Report[] }>(`/v1/admin/moderation/reports?status=${status}`),
+  adminModerate: (
+    answerId: string,
+    input: { action: 'hide' | 'remove' | 'restore' | 'dismiss'; note?: string; report_id?: string },
+  ) => post<{ status: string }>(`/v1/admin/moderation/answers/${answerId}`, input),
+  adminQuality: (days = 30) => get<QualityMetrics>(`/v1/admin/quality/questions?days=${days}`),
 
   createCase: (title: string) => post<{ id: string }>('/v1/decision-cases', { title }),
   startSession: (caseId: string, mode: 'quick' | 'deep', idempotencyKey: string) =>

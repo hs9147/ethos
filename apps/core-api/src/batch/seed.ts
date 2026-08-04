@@ -1,7 +1,7 @@
 /**
  * 개발용 시드.
  *
- *   pnpm --filter @ethos/core-api seed [이메일]
+ *   pnpm --filter @ethos/core-api seed [이메일] [크레딧] [--operator=admin|moderator]
  *
  * 오늘의 질문을 발행하고, 지정한 계정에 크레딧을 넣는다.
  * 결제 연동(M5-02) 전까지 제품 흐름을 손으로 따라가 보려면 이 둘이 필요하다.
@@ -32,8 +32,18 @@ async function main(): Promise<void> {
     throw new Error('seed must not run in production');
   }
 
-  const email = process.argv[2] ?? 'founder@example.com';
-  const credits = Number(process.argv[3] ?? 30);
+  const args = process.argv.slice(2);
+  const operatorArg = args.find((a) => a.startsWith('--operator'));
+  const positional = args.filter((a) => !a.startsWith('--'));
+
+  const email = positional[0] ?? 'founder@example.com';
+  const credits = Number(positional[1] ?? 30);
+  // 첫 운영자를 만들 다른 방법이 없다 — 권한 부여 API 자체가 운영자를 요구한다.
+  // 이 스크립트는 production에서 실행이 거부되므로 여기 두는 것이 가장 안전하다.
+  const operatorRole = operatorArg ? (operatorArg.split('=')[1] ?? 'admin') : null;
+  if (operatorRole && !['moderator', 'admin'].includes(operatorRole)) {
+    throw new Error(`unknown operator role: ${operatorRole}`);
+  }
 
   const core = new CoreDb(process.env.CORE_DATABASE_URL);
   const community = new CommunityDb(process.env.COMMUNITY_DATABASE_URL);
@@ -75,8 +85,17 @@ async function main(): Promise<void> {
       [userId, credits],
     );
 
+    if (operatorRole) {
+      await core.query(
+        `INSERT INTO operators (user_id, role) VALUES ($1, $2)
+         ON CONFLICT (user_id) DO UPDATE SET role = EXCLUDED.role, revoked_at = NULL`,
+        [userId, operatorRole],
+      );
+    }
+
     console.log(`계정 준비: ${email} (${userId})`);
     console.log(`크레딧 ${credits} 지급`);
+    if (operatorRole) console.log(`운영자 권한 ${operatorRole} 부여`);
     console.log('');
     console.log('로그인:');
     console.log(
