@@ -13,6 +13,7 @@
 | [`batch-jobs.md`](batch-jobs.md) | 보존·만료·대사 배치 목록과 수동 재실행 절차 | 작성됨 |
 | [`security-checklist.md`](security-checklist.md) | 보안 점검표 (자동 검증 / 사람 확인 / 미구현 구분) | 작성됨 |
 | [`oncall-checklist.md`](oncall-checklist.md) | 일일·주간 점검(지갑 대사, 신고 큐, 안전 이벤트) | 작성됨 |
+| [`backup.md`](backup.md) | 백업 범위·PITR 복구 절차·리허설 | 작성됨 — **운영 백업본 실증은 미완(E-3)** |
 | [`releases.md`](releases.md) | 배포 기록 (날짜·태그·변경·마이그레이션·배포자) | 작성됨 — 기록은 첫 배포부터 |
 
 사용자 매뉴얼은 `docs/manual/`에 두며, 사용자 노출 기능의 출시 PR에서 작성한다.

@@ -122,6 +122,19 @@ SELECT status, count(*) FROM data_exports
 
 ## 매주
 
+### 아카이빙이 멈추지 않았는가
+
+**멈춘 것은 조용하다.** 아카이빙이 실패해도 서비스는 정상으로 보이고, 알게 되는 시점은
+복구가 필요할 때다 — 그때는 이미 늦다.
+
+```sql
+SELECT archived_count, last_archived_time, failed_count, last_failed_time
+  FROM pg_stat_archiver;
+```
+
+`failed_count`가 늘고 있거나 `last_archived_time`이 하루 이상 지났으면 그날의 최우선
+항목이다. 절차는 [backup.md](backup.md).
+
 ### 킬 크라이테리아 판정
 
 ```bash
