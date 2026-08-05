@@ -1,0 +1,166 @@
+# Agent Card 규격 적용 — ethos
+
+> 규격은 **chofam이 Phase 0에 낸다**([전문](https://github.com/hs9147/chofam/blob/main/docs/agent-card-spec.md) · [규범적 어휘](https://cho-fam.web.app/ans/v1)). 이 문서는 **ethos에 적용되는 부분만** 적는다.
+> **기준일:** 2026-08-05
+> **대상 작업:** [업무지시서](work-order.md) **E-4** — Agent Card + A2A 엔드포인트
+
+---
+
+## 0. 지시서가 이미 정한 것
+
+[업무지시서 §2.3](work-order.md)의 표면 표가 정본이다. 여기서 바꾸지 않는다 — 크레딧 차감, 잔액 노출 범위, 재시도 주체, 멱등(Task ID), 안전 게이트 매핑, 속도 제한은 전부 그쪽에 있다.
+
+| 항목 | 값 |
+|---|---|
+| ANS 이름 | `ethos.decision.v1` |
+| 전송 바인딩 | JSON-RPC 2.0 |
+| **호출 신원** | **사용자 대리** — Dex 토큰, 클레임은 `iss`·`sub`·`aud`·`exp`만 |
+| skill | 결정 세션 자문 — 기준·가정 명료화 질문 |
+| 만들지 않는 것 | **판정 반환 skill** |
+
+**A2A 버전은 지시서의 `v1.0.1`이 맞다.** chofam 규격 v1.0이 `0.3.0`으로 적었던 것은 [설계 §5의 v2.3 주의](https://github.com/hs9147/chofam/blob/main/docs/ans-a2a-design.md)를 못 보고 옮긴 오류이며 **규격 v1.2에서 정정됐다.** 전송 바인딩 선언도 0.x의 `preferredTransport`가 아니라 v1.0.1의 `supportedInterfaces[]`다.
+
+---
+
+## 1. 규격이 추가로 요구하는 것 — 셋
+
+### 1.1 모든 skill에 분류 태그를 붙인다
+
+**A2A는 skill의 성격을 표준 필드로 말해 주지 않는다.** 태그가 없으면 호출자는 설명문을 읽어 부작용 유무를 짐작해야 한다.
+
+| 태그 | 뜻 | ethos |
+|---|---|---|
+| `chofam:kind/advisory` | 자문 — 판단 재료를 돌려준다. 부작용 없음 | **결정 세션** |
+| `chofam:kind/query` | 조회 — 저장된 사실을 읽어 돌려준다 | 없음 |
+| `chofam:kind/action` | 실행 — 상태를 바꾼다 | **없음** |
+
+**ethos에는 실행성 skill이 없으므로 전용 요구(E1~E5)가 걸리지 않는다.**
+
+> **분류가 §2.1의 원칙과 같은 방향이다.** 결정 세션이 `advisory`인 것은 **판단 재료를 돌려줄 뿐 답을 대신 내리지 않는다**는 뜻이고, 판정 반환 skill이 있었다면 그것은 `advisory`로 분류될 수 없었다. **분류가 원칙을 노출 표면의 사실로 만든다.**
+
+### 1.2 ANS 이름을 `capabilities.extensions[]`에 담는다
+
+**소유권 증명이 이 필드에 걸린다.** ANS 심사와 프로브가 카드를 읽어 `params.name`이 등록명과 같은지 본다.
+
+```json
+"capabilities": {
+  "extensions": [
+    { "uri": "https://cho-fam.web.app/ans/v1", "required": false,
+      "params": { "name": "ethos.decision.v1" } }
+  ]
+}
+```
+
+`uri`는 고정값이고 그 주소가 실제로 규범적 어휘를 서빙한다. `required: false` — ANS를 모르는 표준 클라이언트도 이 카드를 쓸 수 있어야 한다.
+
+> **이름을 그만 쓰려면 카드에서 빼지 않는다.** 조용히 빼면 `card_mismatch` 신호만 붙고 호출자는 이유를 모른다. chofam에 tombstone을 요청한다.
+
+### 1.3 카드는 **도메인 루트**에 있다
+
+`https://<ethos 호스트>/.well-known/agent-card.json`
+
+well-known URI는 오리진 기준으로 정의되므로(RFC 8615) **A2A endpoint 경로 아래가 아니다.** `url`이 `https://ethos.internal/a2a`여도 카드는 `https://ethos.internal/.well-known/agent-card.json`이다. **ANS 프로브는 이 자리만 본다.**
+
+- 인증 없이 읽히게 한다 — **카드에는 크레딧·잔액이 담기지 않으므로 공개해도 무방하다**
+- 프로브가 주기적으로 읽으므로 캐시 헤더를 길게 두지 않는다
+
+---
+
+## 2. 카드 템플릿
+
+`url`과 skill 설명만 실제 값으로 바꾸면 된다.
+
+```json
+{
+  "protocolVersion": "1.0.1",
+  "name": "Ethos Decision",
+  "description": "결정 세션을 진행해 기준과 가정을 명료화한다. 판정을 반환하지 않는다.",
+  "url": "https://ethos.internal/a2a",
+  "supportedInterfaces": [
+    { "url": "https://ethos.internal/a2a", "protocolBinding": "JSONRPC" }
+  ],
+  "version": "1.0.0",
+  "provider": { "organization": "CHOFAM", "url": "https://cho-fam.com" },
+  "capabilities": {
+    "extensions": [
+      { "uri": "https://cho-fam.web.app/ans/v1", "required": false,
+        "params": { "name": "ethos.decision.v1" } }
+    ]
+  },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "securitySchemes": {
+    "userBearer": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT",
+      "description": "Dex 발급 사용자 토큰. iss·sub·aud·exp만" }
+  },
+  "security": [{ "userBearer": [] }],
+  "skills": [
+    { "id": "decision-session", "name": "결정 세션 자문",
+      "description": "기준·가정을 되묻고 정리한다. input-required로 질문을 되돌린다.",
+      "tags": ["chofam:kind/advisory"] }
+  ]
+}
+```
+
+> **`input-required` 왕복은 카드에 선언할 것이 없다.** 지시서 §2.2대로 질문 FSM이 A2A Task 상태와 그대로 맞물리므로 **별도 필드가 필요 없다** — Task 상태 전이는 프로토콜이 이미 갖고 있다.
+
+---
+
+## 3. 자가 점검
+
+```bash
+curl -sO https://cho-fam.web.app/ans/verify-agent-card.sh
+chmod +x verify-agent-card.sh
+./verify-agent-card.sh https://ethos.internal ethos.decision.v1
+```
+
+첫 인자는 **오리진**(도메인 루트)이지 A2A endpoint 경로가 아니다.
+
+---
+
+## 4. 완료 기준
+
+지시서 §2.3의 완료 기준이 정본이다 — **Task 왕복 성공.** 아래는 그중 카드에 해당하는 부분이다.
+
+| | 확인 | 점검기가 보는가 |
+|---|---|---|
+| V1 | 인증 없이 `200`, 유효한 JSON | ✓ |
+| V2 | 모든 skill이 `chofam:kind/*`를 정확히 하나 | ✓ |
+| V3 | 노출 범위 | 분류만 보여 준다 — 판단은 ethos 몫 |
+| V4 | 실행성 요구 | **해당 없음** |
+| V5 | 확장이 `ethos.decision.v1`을 담는다 | ✓ |
+| V6 | `securitySchemes` 선언됨 | ✓ |
+| V7 | **Task 왕복 성공** | **아니오** — society가 부를 때 난다 |
+
+**카드 게시는 완료가 아니다.** 자가 점검 통과는 *회신할 준비가 됐다*는 뜻이다.
+
+**E-4의 착수 조건은 LLM 실호출 성공이다**(지시서 §0). 카드를 먼저 게시하고 내용을 나중에 채우지 않는다 — 그 판단은 이미 내려져 있다.
+
+---
+
+## 5. 회신할 것
+
+| | |
+|---|---|
+| 오리진 | 카드가 있는 도메인 루트 |
+| A2A endpoint | 카드의 `url` |
+| 자가 점검 결과 | 통과 화면 |
+
+**`apply`를 부르지 않는다.** ANS 등재는 chofam이 한다 — [공개 등록 절차](https://cho-fam.web.app/ans/)는 외부 등록자를 위한 것이다.
+
+**1차에는 society가 배포 설정의 고정 목록으로 endpoint를 안다** — ANS는 GCP에 있고 1차는 자체 서버다. 그래도 **카드의 `url`은 정확히 유지한다**. 부정확하면 프로브가 `endpoint_unreachable`을 붙인다.
+
+---
+
+## 6. 공인 에이전트
+
+`ethos.decision.v1`은 **최초 공인 에이전트 6종 중 하나다**([설계 §12](https://github.com/hs9147/chofam/blob/main/docs/ans-a2a-design.md)).
+
+| | 등록 `registered` | 공인 `certified` |
+|---|---|---|
+| 뜻 | 이 이름이 이 endpoint를 가리킨다 | **규격대로 동작하는 것을 확인했다** |
+| 확인 | 이름 형식 · 카드 도달성 · 소유권 | 왼쪽 전부 + 규격 전 항목 + **Task 왕복** + 운영 주체 |
+
+**공인은 품질 보증이 아니다.** chofam이 무엇을 확인했는지에 대한 사실 진술이며, ANS는 여전히 "믿을 만한가"를 답하지 않는다. **등급이 신호를 대신하지도 않는다** — 공인돼도 응답하지 않으면 `endpoint_unreachable`이 붙는다.
+
+**공인이 V7에 걸린다는 점이 실무상 중요하다.** 카드만 서면 등록이고, **왕복이 확인돼야 공인이다.**
