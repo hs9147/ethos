@@ -101,7 +101,9 @@ society Agent Gateway ──message/send──> ethos
 | skill | 결정 세션 자문 — 기준·가정 명료화 질문 |
 | 전송 바인딩 | JSON-RPC 2.0 |
 | **호출 신원** | **사용자 대리(on-behalf-of)** — Dex 토큰, 클레임은 `iss`·`sub`·`aud`·`exp`만(최초 로그인 시 `email` 예외) |
-| **크레딧** | **사용자 크레딧 차감.** 잔액 부족 시 `INSUFFICIENT_CREDITS`로 Task 실패. 무료 경로를 만들지 않는다 |
+| **크레딧** | **자문을 발의한 사용자**의 크레딧 차감. 잔액 부족 시 `INSUFFICIENT_CREDITS`로 Task 실패. 무료 경로를 만들지 않는다 |
+| **잔액 노출** | **상세는 발의자에게만.** 채널에는 **사유 없는 중단 표시**만 남긴다 — 채널은 여러 사람이 보는 곳이고 **잔액 부족은 개인의 재무 상태**다([society 2차 질의 Q2-5](https://github.com/hs9147/society/blob/main/docs/work-order-inquiry-2.md)) |
+| **재시도 주체** | **최초 발의자만.** 다른 참여자의 재시도는 신원 불일치로 거부한다 — Task를 새로 만들면 차감이 한 번 더 일어난다 |
 | **멱등** | **A2A Task ID를 `idempotency-key`로 쓴다.** society가 재시도 시 Task ID를 유지해야 중복 차감이 없다 |
 | **안전 게이트** | `422 SAFETY_LIMITED`를 **`failed`로 매핑하지 않는다.** 전문가 연결 정보가 최종 메시지에 실려 사용자에게 원문 그대로 닿아야 한다 |
 | **속도 제한** | ethos가 **A2A 경로용 별도 한도**를 정한다. society는 인위적 왕복 간격을 두지 않는다 |
