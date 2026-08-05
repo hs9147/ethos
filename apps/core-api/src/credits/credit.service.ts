@@ -85,7 +85,7 @@ export class CreditService {
     userId: string,
     amount: number,
     opts: { reason: string; sessionId?: string; idempotencyKey: string },
-  ): Promise<{ balance: number; replayed: boolean }> {
+  ): Promise<{ balance: number; replayed: boolean; sessionId: string | null }> {
     // undefined·NaN이 여기까지 오면 DB 제약에서야 걸린다. 그 전에 끊는다.
     if (!Number.isInteger(amount) || amount <= 0) {
       throw new ApiError('VALIDATION_FAILED', '차감액은 양의 정수여야 합니다.');
@@ -93,11 +93,19 @@ export class CreditService {
 
     return this.db.tx(async (client) => {
       // 재요청 판정. 다중 lot 차감은 행이 여러 개이므로 키에 접미사를 붙인다.
-      const replay = await client.query('SELECT 1 FROM credit_transactions WHERE idempotency_key LIKE $1', [
-        `${opts.idempotencyKey}:%`,
-      ]);
+      //
+      // 원래 차감이 가리키던 세션을 함께 돌려준다. 이게 없으면 호출자는 "이미 냈다"만
+      // 알고 "무엇에 냈는지"를 모르므로, 재요청마다 결제 없이 자원을 하나 더 만들게 된다.
+      const replay = await client.query<{ session_id: string | null }>(
+        'SELECT session_id FROM credit_transactions WHERE idempotency_key LIKE $1 LIMIT 1',
+        [`${opts.idempotencyKey}:%`],
+      );
       if (replay.rowCount) {
-        return { balance: await this.balanceIn(client, userId), replayed: true };
+        return {
+          balance: await this.balanceIn(client, userId),
+          replayed: true,
+          sessionId: replay.rows[0].session_id,
+        };
       }
 
       // 같은 사용자의 동시 차감을 직렬화한다.
@@ -128,7 +136,7 @@ export class CreditService {
       }
 
       const balance = await this.applyToWallet(client, userId, -amount);
-      return { balance, replayed: false };
+      return { balance, replayed: false, sessionId: opts.sessionId ?? null };
     });
   }
 

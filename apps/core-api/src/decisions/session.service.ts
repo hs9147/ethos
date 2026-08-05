@@ -74,11 +74,16 @@ export class SessionService {
     const sessionId = randomUUID();
     const cost = SESSION_COST[mode];
     if (cost === undefined) throw new ApiError('VALIDATION_FAILED', '알 수 없는 대화 모드입니다.');
-    const { balance } = await this.credits.consume(userId, cost, {
+    const charge = await this.credits.consume(userId, cost, {
       reason: `session start (${mode})`,
       sessionId,
       idempotencyKey,
     });
+
+    // 같은 멱등 키로 다시 들어온 요청이다. 여기서 새 세션을 만들면 원장은 지켜지고
+    // 자원만 새어 나간다 — 한 번 결제한 뒤 헤더만 재전송하면 세션이 무한해진다.
+    // 멱등의 뜻은 "두 번 청구하지 않는다"가 아니라 "두 번 불러도 같은 것이 나온다"다.
+    if (charge.replayed) return this.replayedStart(userId, charge);
 
     try {
       await this.db.query(
@@ -108,7 +113,42 @@ export class SessionService {
       mode,
       fsm_state: INITIAL_STAGE,
       credits_consumed: cost,
-      wallet_balance: balance,
+      wallet_balance: charge.balance,
+    };
+  }
+
+  /**
+   * 재요청에 대한 응답. 처음 만든 세션을 그대로 돌려준다.
+   *
+   * `fsm_state`는 시작 단계가 아니라 **지금 단계**를 준다. 재요청은 대개 응답을 놓친
+   * 클라이언트가 보내는 것이므로, 이어서 무엇을 할지 알려면 현재 상태가 필요하다.
+   *
+   * 세션이 없는 경우가 하나 있다 — 처음 요청에서 차감은 됐는데 세션 생성이 실패해
+   * 환원까지 간 경우다. 잔액은 돌아갔지만 멱등 키는 이미 쓰였다. 조용히 새 세션을
+   * 만들면 그게 바로 막으려던 구멍이므로, 새 키로 다시 시도하라고 말한다.
+   */
+  private async replayedStart(
+    userId: string,
+    charge: { balance: number; sessionId: string | null },
+  ): Promise<StartedSession> {
+    const { rows } = await this.db.query<{ id: string; mode: SessionMode; fsm_state: string }>(
+      `SELECT id, mode, fsm_state FROM conversation_sessions
+        WHERE id = $1 AND user_id = $2`,
+      [charge.sessionId, userId],
+    );
+    if (rows.length === 0) {
+      throw new ApiError(
+        'INVALID_STATE',
+        '이전 요청이 끝까지 처리되지 않았습니다. 새 요청 키로 다시 시도해 주세요.',
+      );
+    }
+
+    return {
+      session_id: rows[0].id,
+      mode: rows[0].mode,
+      fsm_state: deserialize(rows[0].fsm_state, rows[0].mode).stage,
+      credits_consumed: SESSION_COST[rows[0].mode],
+      wallet_balance: charge.balance,
     };
   }
 

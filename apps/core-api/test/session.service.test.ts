@@ -37,6 +37,46 @@ describe('결정 세션', () => {
     expect(started.fsm_state).toBe('safety_check');
   });
 
+  /**
+   * 멱등의 뜻은 "두 번 청구하지 않는다"가 아니라 **"두 번 불러도 같은 것이 나온다"**다.
+   *
+   * 원장만 지키고 세션을 새로 만들면 한 번 결제한 뒤 헤더만 재전송해서 세션을 무한히
+   * 얻을 수 있다. 원장은 멀쩡해 보이고 잔액도 맞으므로 대사 배치도 잡지 못한다.
+   */
+  it('같은 멱등 키로 다시 부르면 새 세션이 아니라 원래 세션이 돌아온다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '가격을 올릴지');
+    const key = `s-${randomUUID()}`;
+
+    const first = await sessions.start(userId, decision.id, 'quick', key);
+    const again = await sessions.start(userId, decision.id, 'quick', key);
+
+    expect(again.session_id).toBe(first.session_id);
+    expect(again.wallet_balance).toBe(first.wallet_balance);
+
+    const { rowCount } = await core.query(
+      'SELECT 1 FROM conversation_sessions WHERE user_id = $1',
+      [userId],
+    );
+    expect(rowCount).toBe(1);
+  });
+
+  /** 재요청은 대개 응답을 놓친 쪽이 보낸다. 이어서 무엇을 할지 알려면 지금 단계가 필요하다. */
+  it('재요청은 시작 단계가 아니라 지금 단계를 돌려준다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '적자 지점을 닫을지');
+    const key = `s-${randomUUID()}`;
+
+    const first = await sessions.start(userId, decision.id, 'quick', key);
+    await sessions.openingQuestion(first.session_id, userId);
+    await sessions.answer(first.session_id, userId, '급한 위험은 없습니다.');
+
+    const again = await sessions.start(userId, decision.id, 'quick', key);
+
+    expect(again.session_id).toBe(first.session_id);
+    expect(again.fsm_state).not.toBe('safety_check');
+  });
+
   it('크레딧이 모자라면 세션이 생성되지 않는다', async () => {
     const { userId, tenantId } = await fundedUser(3);
     const decision = await decisions.create(userId, tenantId, '가격 인상 여부');
