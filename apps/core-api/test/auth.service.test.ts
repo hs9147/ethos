@@ -217,3 +217,63 @@ describe('재인증', () => {
     });
   });
 });
+
+/**
+ * 재로그인 시 메일 주소 갱신.
+ *
+ * 클레임은 로그인 시점에만 온다(생태계 결정 §4.3). 발급자에서 주소를 바꿔도 우리가
+ * 갱신하지 않으면 회고 리마인드가 옛 주소로 간다(ADR-0014) — 사용자는 알림이 오지
+ * 않는 것만 알 뿐 이유를 알 수 없다.
+ */
+describe('메일 주소 갱신', () => {
+  const subjectOf = (address: string) => `dev:${address}`;
+
+  async function storedEmail(userId: string): Promise<string> {
+    const { rows } = await core.query<{ email_enc: Buffer }>(
+      'SELECT email_enc FROM users WHERE id = $1',
+      [userId],
+    );
+    return crypto.decrypt(rows[0].email_enc);
+  }
+
+  it('같은 신원으로 다른 주소를 들고 오면 갱신된다', async () => {
+    const first = email();
+    const userId = await auth.provision('dev', subjectOf(first), first);
+
+    const changed = email();
+    const again = await auth.provision('dev', subjectOf(first), changed);
+
+    expect(again).toBe(userId);
+    expect(await storedEmail(userId)).toBe(changed);
+  });
+
+  it('주소가 그대로면 아무것도 바꾸지 않는다', async () => {
+    const address = email();
+    const userId = await auth.provision('dev', subjectOf(address), address);
+
+    await auth.provision('dev', subjectOf(address), address);
+
+    const { rows } = await core.query<{ count: string }>(
+      `SELECT count(*) FROM audit_events WHERE object_id = $1 AND action = 'email_updated'`,
+      [userId],
+    );
+    expect(rows[0].count).toBe('0');
+  });
+
+  /**
+   * `email_hash`는 UNIQUE다. 덮어쓰면 제약 위반으로 **로그인 자체가 실패한다.**
+   * 계정 병합은 로그인 경로가 조용히 처리할 일이 아니므로, 옛 주소를 남긴 채
+   * 로그인은 통과시킨다.
+   */
+  it('다른 계정이 쓰는 주소로는 갱신하지 않고, 로그인은 통과시킨다', async () => {
+    const mine = email();
+    const theirs = email();
+    const userId = await auth.provision('dev', subjectOf(mine), mine);
+    await auth.provision('dev', subjectOf(theirs), theirs);
+
+    const again = await auth.provision('dev', subjectOf(mine), theirs);
+
+    expect(again).toBe(userId);
+    expect(await storedEmail(userId)).toBe(mine);
+  });
+});

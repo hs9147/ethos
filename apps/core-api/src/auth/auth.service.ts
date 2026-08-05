@@ -6,6 +6,7 @@
  * 어느 하나라도 없으면 사용자는 아무것도 할 수 없기 때문이다.
  */
 import { createHash, randomBytes, createHmac } from 'node:crypto';
+import type pg from 'pg';
 import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
@@ -77,7 +78,10 @@ export class AuthService {
         'SELECT user_id FROM identity_links WHERE provider = $1 AND subject = $2',
         [provider, subject],
       );
-      if (linked.length > 0) return linked[0].user_id;
+      if (linked.length > 0) {
+        await this.refreshEmail(client, linked[0].user_id, email);
+        return linked[0].user_id;
+      }
 
       const { rows: users } = await client.query<{ id: string }>(
         `INSERT INTO users (email_hash, email_enc, auth_provider)
@@ -212,6 +216,35 @@ export class AuthService {
       'DELETE FROM auth_sessions WHERE expires_at < now() - interval \'30 days\'',
     );
     return rowCount ?? 0;
+  }
+
+  /**
+   * 재로그인 때 메일 주소를 맞춘다.
+   *
+   * 발급자에서 주소를 바꿔도 우리가 모르면 회고 리마인드가 옛 주소로 간다(ADR-0014).
+   * 클레임은 로그인 시점에만 오므로 갱신할 수 있는 자리도 여기뿐이다.
+   *
+   * **다른 계정이 이미 그 주소를 쓰고 있으면 갱신하지 않는다.** `email_hash`는 UNIQUE라
+   * 덮어쓰면 제약 위반으로 로그인 자체가 실패한다. 그건 계정 병합 상황이고 로그인
+   * 경로가 조용히 처리할 일이 아니다 — 옛 주소를 남긴 채 로그인은 통과시키고,
+   * 병합은 사람이 판단하게 둔다.
+   */
+  private async refreshEmail(client: pg.PoolClient, userId: string, email: string): Promise<void> {
+    const hash = hashEmail(email);
+    const { rowCount } = await client.query(
+      `UPDATE users SET email_hash = $2, email_enc = $3
+        WHERE id = $1 AND email_hash <> $2
+          AND NOT EXISTS (SELECT 1 FROM users other WHERE other.email_hash = $2)`,
+      [userId, hash, this.crypto.encrypt(email)],
+    );
+    // 감사 기록은 같은 트랜잭션에 넣는다. 밖에서 쓰면 롤백된 갱신이 기록에 남는다.
+    if (rowCount) {
+      await client.query(
+        `INSERT INTO audit_events (actor_id, actor_kind, action, object_kind, object_id)
+         VALUES ($1, 'user', 'email_updated', 'user', $1)`,
+        [userId],
+      );
+    }
   }
 
   private async contextFor(userId: string, sessionId: string): Promise<AuthContext> {
