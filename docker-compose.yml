@@ -7,7 +7,15 @@
 #   docker compose up -d
 #   docker compose down -v      # 데이터까지 삭제
 #
-# 운영은 AWS RDS다. 이 파일은 개발 편의용이며 배포에 쓰지 않는다.
+# ~~운영은 AWS RDS다.~~ → 2026-08-05 정정: 1차 운영은 **자체 서버**다
+# (chofam implementation-plan-b-self-hosted.md). ADR-0003이 요구하는 것은
+# Core와 Community의 별도 인스턴스이므로 이 구성 자체는 그대로 쓸 수 있다.
+#
+# 다만 이 파일을 그대로 배포하지는 않는다 — 아래 세 가지가 개발용이다.
+#   - POSTGRES_PASSWORD: dev  → 환경변수 주입 필요
+#   - 호스트 포트 55432·55433·56379 노출 → 내부 전용으로
+#   - 백업 절차 없음 → Core DB 백업이 데이터 축적의 선행 조건
+# 배포용 구성은 docs/ecosystem-integration.md §1 참조.
 
 services:
   core-db:
