@@ -5,6 +5,10 @@ coverage/
 .env
 .env.*
 !.env.example
+!deploy/.env.deploy.example
+
+# 배포 비밀. 서비스 계정 키가 여기 들어간다.
+deploy/secrets/
 apps/web/dist/
 apps/web/test-results/
 apps/web/playwright-report/

@@ -94,7 +94,22 @@ curl -sf -X POST -H "<운영자 세션>" -H 'content-type: application/json' \
 발행 전 질문은 `POST /v1/admin/community/questions/{id}/cancel`로 취소한다. 이미 나간
 질문은 취소할 수 없다 — 답변이 달려 있다.
 
-### 6. 내보내기가 밀리지 않았는가
+### 6. Redis 메모리가 차지 않았는가
+
+**차면 속도 제한이 조용히 열린다.** `noeviction`이라 한도에 닿으면 쓰기가 실패하는데,
+속도 제한 저장소는 오류가 나면 요청을 **허용**한다(저장소 장애가 서비스 거부가 되면
+안 되므로). 즉 한도가 사라진 채로 서비스가 정상으로 보인다.
+
+```bash
+redis-cli info memory | grep -E 'used_memory_human|maxmemory_human'
+redis-cli info stats | grep -E 'rejected|evicted'
+```
+
+`used_memory`가 `maxmemory`의 80%를 넘으면 무엇이 쌓였는지 본다 — 비기억 버퍼는 TTL이
+24시간이므로 정상이라면 그만큼만 남아 있어야 한다. `evicted_keys`가 0이 아니면 정책이
+`noeviction`이 아니라는 뜻이므로 구성부터 확인한다.
+
+### 7. 내보내기가 밀리지 않았는가
 
 ```sql
 SELECT status, count(*) FROM data_exports
