@@ -1,6 +1,6 @@
 # Agent Card 규격 적용 — ethos
 
-> 규격은 **chofam이 Phase 0에 낸다**([전문](https://github.com/hs9147/chofam/blob/main/docs/agent-card-spec.md) · [규범적 어휘](https://cho-fam.web.app/ans/v1)). 이 문서는 **ethos에 적용되는 부분만** 적는다.
+> 규격은 **chofam이 Phase 0에 낸다.** **규격은 git이 아니라 chofam이 서빙한다** — [ANS 규격](https://cho-fam.web.app/ans/spec) · [Agent Card 규격](https://cho-fam.web.app/ans/card-spec) · [규범적 어휘](https://cho-fam.web.app/ans/v1). 각 페이지에서 Markdown으로 내려받는다 (`/ans/ans-spec.md` · `/ans/agent-card-spec.md`). 이 문서는 **ethos에 적용되는 부분만** 적는다.
 > **기준일:** 2026-08-05
 > **대상 작업:** [업무지시서](work-order.md) **E-4** — Agent Card + A2A 엔드포인트
 
