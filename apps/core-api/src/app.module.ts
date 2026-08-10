@@ -40,6 +40,8 @@ import { AdminController } from './admin/admin.controller.js';
 import { AnsInterviewService } from './admin/ans-interview.service.js';
 import { AnsInterviewController } from './admin/ans-interview.controller.js';
 import { AgentCardController } from './a2a/agent-card.controller.js';
+import { A2aService } from './a2a/a2a.service.js';
+import { A2aController } from './a2a/a2a.controller.js';
 import { OperatorGuard } from './admin/operator.guard.js';
 import { RateLimitGuard } from './common/rate-limit.guard.js';
 import {
@@ -79,6 +81,7 @@ export class DbModule {}
     AdminController,
     AnsInterviewController,
     AgentCardController,
+    A2aController,
     MetricsController,
   ],
   providers: [
@@ -137,6 +140,7 @@ export class DbModule {}
     DeletionService,
     AdminService,
     AnsInterviewService,
+    A2aService,
     MetricsService,
     OperatorGuard,
     // 인증이 기본이고 @Public()이 예외다. 가드를 전역으로 두어

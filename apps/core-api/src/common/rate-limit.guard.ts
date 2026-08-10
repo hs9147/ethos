@@ -40,6 +40,15 @@ export const LIMITS = {
   login: { limit: 10, windowSec: 60, scope: 'ip' } as RateLimitSpec,
   /** 로그인보다 빡빡하다 — 이미 세션이 있는 상태라 자동화된 시도가 더 싸다. */
   reauth: { limit: 5, windowSec: 60, scope: 'user' } as RateLimitSpec,
+  /**
+   * A2A 자문. 답변 제출(분당 10회)보다 넉넉하다 — 그 값은 **사람의 리듬**을 전제한
+   * 것이고 에이전트 왕복에 그대로 씌우면 깊은 대화가 한도에 걸린다. 남용 방지는
+   * 세션당 질문 수를 FSM이 이미 상한 지우는 쪽이 맡는다.
+   *
+   * 사용자 기준인 이유: 호출 신원이 **사용자 대리**다(D-11). IP로 세면 society
+   * 게이트웨이 하나가 모든 사용자를 서로 막는다.
+   */
+  a2aMessage: { limit: 60, windowSec: 60, scope: 'user' } as RateLimitSpec,
 } as const;
 
 @Injectable()
