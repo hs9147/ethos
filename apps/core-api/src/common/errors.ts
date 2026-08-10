@@ -45,5 +45,9 @@ export class ApiError extends HttpException {
     readonly detail?: Record<string, unknown>,
   ) {
     super({ error: { code, message, ...(detail ? { detail } : {}) } }, STATUS[code]);
+    // HttpException은 응답이 객체면 `message`를 클래스 이름에서 만든다("Api Error").
+    // 그대로 두면 `err.message`를 쓰는 쪽이 전부 그 문자열을 집는다 — A2A 응답에서
+    // **안전 게이트 안내 대신 "Api Error"가 채널로 나갔다.** 여기서 되돌려 놓는다.
+    this.message = message;
   }
 }

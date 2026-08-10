@@ -11,7 +11,8 @@
     "eval": "tsx eval/run.ts",
     "build": "tsc --noEmit",
     "test": "vitest run",
-    "seed": "tsx src/batch/seed.ts"
+    "seed": "tsx src/batch/seed.ts",
+    "rehearsal-issuer": "tsx scripts/rehearsal-issuer.ts"
   },
   "dependencies": {
     "@ethos/db": "workspace:*",
