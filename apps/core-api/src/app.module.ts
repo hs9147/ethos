@@ -39,6 +39,7 @@ import { AdminService } from './admin/admin.service.js';
 import { AdminController } from './admin/admin.controller.js';
 import { AnsInterviewService } from './admin/ans-interview.service.js';
 import { AnsInterviewController } from './admin/ans-interview.controller.js';
+import { AgentCardController } from './a2a/agent-card.controller.js';
 import { OperatorGuard } from './admin/operator.guard.js';
 import { RateLimitGuard } from './common/rate-limit.guard.js';
 import {
@@ -77,6 +78,7 @@ export class DbModule {}
     PrivacyController,
     AdminController,
     AnsInterviewController,
+    AgentCardController,
     MetricsController,
   ],
   providers: [
