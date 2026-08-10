@@ -341,7 +341,7 @@ test.describe('운영자 화면', () => {
       expect(gap).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
       const text = `오늘 미룬 결정은 무엇인가요 ${Math.random().toString(36).slice(2, 7).replace(/\d/g, 'x')}`;
-      await page.getByLabel('질문').fill(text);
+      await page.getByLabel('질문', { exact: true }).fill(text);
       await page.getByRole('button', { name: '예약' }).click();
 
       const scheduled = page.getByTestId('question-queue').locator('li', { hasText: text });
@@ -362,5 +362,52 @@ test.describe('운영자 화면', () => {
       const list = page.getByTestId('reports');
       expect((await empty.count()) + (await list.count())).toBe(1);
     });
+  });
+});
+
+/**
+ * ANS 공인 인터뷰 — ethos는 묻고, 판단은 주관자가 한다.
+ *
+ * 확인하는 것은 기능이 아니라 **경계**다. 화면에 합격·불합격이 없어야 하고,
+ * ethos 자신은 인터뷰 대상이 될 수 없어야 하며, 물은 것만 기록에 남아야 한다.
+ */
+test.describe('ANS 공인 인터뷰', () => {
+  test.use({ storageState: '.auth/ops.json' });
+
+  test('물은 것만 기록되고, 판정은 어디에도 없다', async ({ page }) => {
+    await useSeeded(page);
+    await page.getByRole('button', { name: '운영' }).click();
+
+    // 자기 인터뷰는 시작 자체가 막혀야 한다.
+    await page.getByLabel('ANS 이름').fill('ethos.decision.v1');
+    await page.getByRole('button', { name: '인터뷰 시작' }).click();
+    await expect(page.getByRole('alert')).toContainText('자기 자신을 인터뷰하지 않습니다');
+
+    const agent = `agent-${Math.random().toString(36).slice(2, 8).replace(/\d/g, 'x')}.v1`;
+    await page.getByLabel('ANS 이름').fill(agent);
+    await page.getByRole('button', { name: '인터뷰 시작' }).click();
+
+    // 시작 직후에는 범위가 비어 있다.
+    await expect(page.getByTestId('interview-empty')).toBeVisible();
+
+    await page.getByLabel('인터뷰 질문').fill('자문으로 분류한 skill이 상태를 바꾸는가?');
+    await page.getByLabel('인터뷰 답').fill('바꾸지 않는다. 읽기 전용이다.');
+    await page.getByRole('button', { name: '기록' }).click();
+
+    const record = page.getByTestId('interview-record');
+    await expect(record).toContainText('바꾸지 않는다');
+    // 물은 것은 하나뿐이므로 나머지 넷은 범위에 없어야 한다.
+    await expect(record.locator('li')).toHaveCount(1);
+
+    // 화면 어디에도 판정이 없다 — 이 배치의 요점이다.
+    await expect(page.getByRole('button', { name: '합격' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '불합격' })).toHaveCount(0);
+
+    // 잘못 적은 것은 범위에서 뺄 수 있다.
+    await page.getByRole('button', { name: '범위에서 빼기' }).click();
+    await expect(page.getByTestId('interview-empty')).toBeVisible();
+
+    await page.getByRole('button', { name: '인터뷰 종료' }).click();
+    await expect(page.getByTestId('interview-closed')).toBeVisible();
   });
 });

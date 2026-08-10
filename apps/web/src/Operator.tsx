@@ -14,6 +14,7 @@
 import { useEffect, useState } from 'react';
 import { api, type QualityMetrics, type QuestionQueue, type Report } from './api.js';
 import { messageFor } from './App.js';
+import { AnsInterview } from './AnsInterview.js';
 
 /** 점검표: depth가 이 값 미만이면 그날 채운다. 실패로 알게 되는 시점은 이미 늦다. */
 const QUEUE_WARN_DEPTH = 7;
@@ -227,6 +228,8 @@ export function Operator() {
           ))}
         </ul>
       )}
+
+      <AnsInterview />
 
       <h2>질문 품질 (30일)</h2>
       {quality ? (

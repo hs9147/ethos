@@ -364,6 +364,24 @@ body `{ "reason": "pii", "detail": "..." }`. 동일 신고자 중복은 멱등 �
 | `GET /v1/admin/audit/{kind}/{id}` | 해당 대상에 대한 운영자 접근 이력 |
 | `POST /v1/admin/operators` · `POST /v1/admin/operators/{id}/revoke` | 운영자 권한 부여·회수 (admin 전용) |
 
+### ANS 공인 인터뷰 (admin 전용)
+
+| 메서드·경로 | 동작 |
+|---|---|
+| `GET /v1/admin/ans-interviews/topics` | 물을 항목 C1~C5와 각 항목이 겨냥하는 것 |
+| `GET /v1/admin/ans-interviews` · `POST /v1/admin/ans-interviews` | 목록 · 시작 `{ "agent_name" }`. `ethos.decision.v1`은 400 — **자기 인터뷰를 하지 않는다** |
+| `GET /v1/admin/ans-interviews/{id}` | 기록. 물은 항목만 담긴다 |
+| `POST /v1/admin/ans-interviews/{id}/answers` | `{ "code", "question", "answer" }`. 빈 답은 400 — 묻지 않은 것이 범위에 들어가면 안 된다 |
+| `DELETE /v1/admin/ans-interviews/{id}/answers/{code}` | 범위에서 뺀다 |
+| `POST /v1/admin/ans-interviews/{id}/close` | 종료 |
+
+**합격·불합격을 받는 엔드포인트가 없고, 응답에도 그 필드가 없다.** ethos는 묻고
+기록할 뿐이며 판단은 주관자가 한다(docs/ans-review-role.md B1). 스키마에도 자리를
+두지 않아 애플리케이션 버그로도 판정이 실릴 수 없다.
+
+**A2A skill로 올리지 않는다**(B2). 카드에 올리면 아무나 부를 수 있는 창구가 되는데,
+이건 ANS 운영 경로이지 에이전트 서비스가 아니다.
+
 운영자 API는 별도 RBAC 역할에서만 접근 가능하다. 권한은 요청마다 DB에서 확인해
 회수가 즉시 반영된다. 권한이 없으면 403이 아니라 **404**로 응답해 운영 화면의 존재를
 노출하지 않는다. MFA 강제는 인증 공급자 연결 후에 붙는다 (ADR-0007).

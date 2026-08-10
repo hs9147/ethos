@@ -37,6 +37,8 @@ import { DeletionService } from './privacy/deletion.service.js';
 import { PrivacyController } from './privacy/privacy.controller.js';
 import { AdminService } from './admin/admin.service.js';
 import { AdminController } from './admin/admin.controller.js';
+import { AnsInterviewService } from './admin/ans-interview.service.js';
+import { AnsInterviewController } from './admin/ans-interview.controller.js';
 import { OperatorGuard } from './admin/operator.guard.js';
 import { RateLimitGuard } from './common/rate-limit.guard.js';
 import {
@@ -74,6 +76,7 @@ export class DbModule {}
     CommunityController,
     PrivacyController,
     AdminController,
+    AnsInterviewController,
     MetricsController,
   ],
   providers: [
@@ -131,6 +134,7 @@ export class DbModule {}
     ExportService,
     DeletionService,
     AdminService,
+    AnsInterviewService,
     MetricsService,
     OperatorGuard,
     // 인증이 기본이고 @Public()이 예외다. 가드를 전역으로 두어

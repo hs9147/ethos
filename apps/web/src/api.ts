@@ -163,6 +163,33 @@ export interface QualityMetrics {
   safety_events: Array<{ risk_level: string; count: number }>;
 }
 
+export type InterviewCode = 'C1' | 'C2' | 'C3' | 'C4' | 'C5';
+
+export interface InterviewAnswer {
+  code: InterviewCode;
+  question: string;
+  answer: string;
+  asked_at: string;
+}
+
+/** 주관자에게 넘어가는 기록. **판정 필드가 없는 것이 이 타입의 요점이다.** */
+export interface InterviewRecord {
+  id: string;
+  agent_name: string;
+  started_at: string;
+  closed_at: string | null;
+  /** 물은 것만 들어 있다. 이 목록이 곧 검증 범위다. */
+  answers: InterviewAnswer[];
+}
+
+export interface InterviewSummary {
+  id: string;
+  agent_name: string;
+  started_at: string;
+  closed_at: string | null;
+  asked: number;
+}
+
 export type MemoryScope = 'all' | 'family_business' | 'this_case';
 
 export interface Memory {
@@ -258,6 +285,23 @@ export const api = {
     input: { action: 'hide' | 'remove' | 'restore' | 'dismiss'; note?: string; report_id?: string },
   ) => post<{ status: string }>(`/v1/admin/moderation/answers/${answerId}`, input),
   adminQuality: (days = 30) => get<QualityMetrics>(`/v1/admin/quality/questions?days=${days}`),
+
+  /**
+   * ANS 공인 인터뷰. **판정을 보내는 호출이 없다** — 합격·불합격을 넣을 자리가
+   * 요청에도 응답에도 없다 (docs/ans-review-role.md B1).
+   */
+  interviewTopics: () => get<{ topics: Record<InterviewCode, string> }>(
+    '/v1/admin/ans-interviews/topics',
+  ),
+  interviews: () => get<{ interviews: InterviewSummary[] }>('/v1/admin/ans-interviews'),
+  openInterview: (agentName: string) =>
+    post<InterviewRecord>('/v1/admin/ans-interviews', { agent_name: agentName }),
+  interview: (id: string) => get<InterviewRecord>(`/v1/admin/ans-interviews/${id}`),
+  recordAnswer: (id: string, input: { code: InterviewCode; question: string; answer: string }) =>
+    post<InterviewRecord>(`/v1/admin/ans-interviews/${id}/answers`, input),
+  removeAnswer: (id: string, code: InterviewCode) =>
+    del<InterviewRecord>(`/v1/admin/ans-interviews/${id}/answers/${code}`),
+  closeInterview: (id: string) => post<InterviewRecord>(`/v1/admin/ans-interviews/${id}/close`),
 
   createCase: (title: string) => post<{ id: string }>('/v1/decision-cases', { title }),
   startSession: (caseId: string, mode: 'quick' | 'deep', idempotencyKey: string) =>
