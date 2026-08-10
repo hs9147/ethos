@@ -256,6 +256,39 @@ describe('운영자 권한', () => {
  * 큐가 비면 무료 기능 전체가 조용히 멈추고, 알림 채널이 없는 지금은
  * 아무도 그 사실을 모른다.
  */
+/**
+ * 3차 답변서 Q-12가 "방치 Task를 그대로 둔다"를 확정하면서 관측 항목을 달았다 —
+ * **관측할 방법이 없으면 그 약속은 비어 있다.**
+ */
+describe('방치 자문 관측', () => {
+  it('오래 조용한 세션만 센다', async () => {
+    const before = (await admin.qualityMetrics(30)).abandoned_sessions;
+    const { userId, tenantId } = await createUser();
+    const { rows } = await core.query<{ id: string }>(
+      `INSERT INTO decision_cases (tenant_id, created_by, title_enc, retention_mode)
+       VALUES ($1, $2, $3, 'standard') RETURNING id`,
+      [tenantId, userId, crypto.encrypt('방치될 결정')],
+    );
+
+    // 방금 시작한 세션은 세지 않는다 — 결정 세션은 설계상 며칠에 걸칠 수 있다.
+    await core.query(
+      `INSERT INTO conversation_sessions (case_id, tenant_id, user_id, mode, retention_mode, fsm_state)
+       VALUES ($1, $2, $3, 'quick', 'standard', 'safety_check')`,
+      [rows[0].id, tenantId, userId],
+    );
+    expect((await admin.qualityMetrics(30)).abandoned_sessions).toBe(before);
+
+    // 8일 전에 시작해 그 뒤로 아무 말도 없는 세션은 방치다.
+    await core.query(
+      `INSERT INTO conversation_sessions
+         (case_id, tenant_id, user_id, mode, retention_mode, fsm_state, started_at)
+       VALUES ($1, $2, $3, 'quick', 'standard', 'safety_check', now() - interval '8 days')`,
+      [rows[0].id, tenantId, userId],
+    );
+    expect((await admin.qualityMetrics(30)).abandoned_sessions).toBe(before + 1);
+  });
+});
+
 describe('오늘의 질문 큐', () => {
   /** 다른 테스트의 2033년 질문이 조회 구간에 들어오지 않도록 현재 구간만 비운다. */
   async function clearQueue() {

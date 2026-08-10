@@ -49,6 +49,8 @@ export interface QualityMetrics {
   usefulness_avg: number | null;
   by_stage: Array<{ stage: string; asked: number; answered: number }>;
   safety_events: Array<{ risk_level: string; count: number }>;
+  /** 7일 넘게 답을 기다리다 멈춘 자문 (3차 답변서 Q-12의 관측 항목). */
+  abandoned_sessions: number;
 }
 
 @Injectable()
@@ -231,8 +233,28 @@ export class AdminService {
       [since],
     );
 
+    /**
+     * 답을 기다리다 멈춘 자문.
+     *
+     * 3차 답변서 Q-12가 **"그대로 둔다"**를 확정하면서 관측 항목을 하나 달았다 —
+     * 방치가 실측으로 문제가 되면 그때 만료 규칙을 다시 본다. **관측할 방법이 없으면
+     * 그 약속은 비어 있다.** 그래서 여기서 센다.
+     *
+     * 세는 기준은 "끝나지 않았고 오래 조용한 것"이다. 결정 세션은 설계상 며칠에 걸칠
+     * 수 있으므로 하루로는 정상 사용을 방치로 센다.
+     */
+    const abandoned = await this.core.query<{ count: string }>(
+      `SELECT count(*) FROM conversation_sessions s
+        WHERE s.ended_at IS NULL
+          AND s.started_at < now() - interval '7 days'
+          AND NOT EXISTS (
+            SELECT 1 FROM messages m
+             WHERE m.session_id = s.id AND m.created_at > now() - interval '7 days')`,
+    );
+
     const asked = Number(totals.rows[0].asked);
     return {
+      abandoned_sessions: Number(abandoned.rows[0].count),
       questions_asked: asked,
       answered: Number(totals.rows[0].answered),
       skipped: Number(totals.rows[0].skipped),

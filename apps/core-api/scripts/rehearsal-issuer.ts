@@ -9,9 +9,16 @@
  * 검증기는 평소와 똑같이 JWKS를 받아 서명·발급자·대상·만료를 확인한다. 다른 것은
  * 그 발급자가 Dex가 아니라 이 프로세스라는 점뿐이다.
  *
- *   pnpm --filter @ethos/core-api rehearsal-issuer
+ *   pnpm --filter @ethos/core-api rehearsal-issuer [subject]
  *
  * 띄우면 계정을 준비하고 토큰을 찍어 준다. 그 값으로 API를 다시 띄우면 왕복이 돈다.
+ *
+ * **상대가 자기 발급자를 가져오는 경우**(3차 답변서 Q-13 — society가 로컬 키쌍으로
+ * 서명한다)에는 서버를 띄우지 않고 신원만 연결한다. 대리 호출은 계정을 만들지 않으므로
+ * **누군가 그 `(iss, sub)`를 우리 쪽에 미리 연결해 두지 않으면 왕복이 시작되지 않는다.**
+ *
+ *   EXTERNAL_ISSUER=https://society.local/dex \
+ *     pnpm --filter @ethos/core-api rehearsal-issuer <subject>
  *
  * **production에서는 실행을 거부한다.** 이 프로세스가 서명한 토큰으로 운영 API가
  * 열리면 인증이 없는 것과 같다.
@@ -31,7 +38,9 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 const PORT = Number(process.env.REHEARSAL_ISSUER_PORT ?? 4567);
-const ISSUER = `http://127.0.0.1:${PORT}`;
+/** 상대가 발급자를 가져오면 그 주소가 `iss`가 된다. 그때 우리는 서버를 띄우지 않는다. */
+const EXTERNAL_ISSUER = process.env.EXTERNAL_ISSUER;
+const ISSUER = EXTERNAL_ISSUER ?? `http://127.0.0.1:${PORT}`;
 const AUDIENCE = process.env.OIDC_AUDIENCE ?? 'ethos';
 const SUBJECT = process.argv[2] ?? 'rehearsal-caller';
 const EMAIL = `${SUBJECT}@rehearsal.local`;
@@ -82,6 +91,21 @@ async function main(): Promise<void> {
   // 대리 호출은 **계정을 만들지 않는다.** 그래서 리허설 전에 신원을 미리 연결해 둔다 —
   // 이것이 심사 왕복에도 그대로 필요한 준비다 (3차 질의서 Q-13).
   const userId = await auth.provision(ISSUER, SUBJECT, EMAIL);
+
+  if (EXTERNAL_ISSUER) {
+    console.log(`발급자: ${ISSUER} (외부 — 서버를 띄우지 않는다)`);
+    console.log(`계정:   ${EMAIL} (${userId})`);
+    console.log('');
+    console.log('상대가 서명한 토큰의 sub가 위 subject와 같아야 왕복이 시작된다.');
+    console.log('API를 이 설정으로 띄운다:');
+    console.log(`  OIDC_ISSUER=${ISSUER} OIDC_AUDIENCE=${AUDIENCE} \\`);
+    console.log('  A2A_BASE_URL=http://127.0.0.1:3000/a2a pnpm --filter @ethos/core-api start');
+    console.log('');
+    console.log('크레딧을 넣는다 (자문은 무료가 아니다):');
+    console.log(`  pnpm --filter @ethos/core-api seed ${EMAIL}`);
+    await core.onModuleDestroy();
+    return;
+  }
 
   server.listen(PORT, '127.0.0.1', () => {
     console.log(`발급자: ${ISSUER}`);

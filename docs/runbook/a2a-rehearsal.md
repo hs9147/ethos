@@ -4,7 +4,7 @@
 > 없으면 endpoint가 `503 UPSTREAM_UNAVAILABLE`로 **닫혀 있다** — 인증 없이 여는 대신
 > 아예 닫는 쪽을 골랐기 때문이다. 리허설에는 발급자 역할이 하나 더 필요하다.
 
-`scripts/rehearsal-issuer.ts`가 그 역할을 한다. **우회로가 아니다** — 검증기는 평소와
+`scripts/rehearsal-issuer.ts`가 그 역할을 한다 — 상대가 발급자를 가져오면 신원 연결만 한다. **우회로가 아니다** — 검증기는 평소와
 똑같이 JWKS를 받아 서명·발급자·대상·만료를 확인한다. 다른 것은 발급자가 Dex가 아니라
 이 프로세스라는 점뿐이다. production에서는 실행이 거부된다.
 
@@ -27,6 +27,20 @@ A2A_BASE_URL=http://127.0.0.1:3000/a2a \
 `A2A_BASE_URL`에 로컬 주소를 넣는 것이 "지어낸 주소를 세우지 않는다"는 설계와 충돌하지
 않는다 — **그 주소가 실제로 응답하기 때문이다.** 응답하지 않는 주소를 넣으면 프로브가
 `endpoint_unreachable`을 붙인다.
+
+## 상대가 발급자를 가져오는 경우
+
+3차 답변서 Q-13은 **society가 로컬 키쌍으로 사용자 대리 토큰을 서명**하기로 했다. 그때는
+우리가 발급자를 띄우지 않고 **신원만 연결한다** — 대리 호출은 계정을 만들지 않으므로,
+그 `(iss, sub)`가 우리 쪽에 없으면 왕복이 시작되지 않는다.
+
+```bash
+EXTERNAL_ISSUER=https://society.local/dex \
+  pnpm --filter @ethos/core-api rehearsal-issuer society-caller
+```
+
+**상대가 서명한 토큰의 `sub`가 여기 준 subject와 같아야 한다.** 다르면 검증은 통과하고
+사용자 조회에서 막힌다 — 심사 왕복에도 그대로 필요한 준비다(Q-13).
 
 ## 확인한 것
 
