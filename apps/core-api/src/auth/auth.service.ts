@@ -12,6 +12,7 @@ import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
 import { FieldCrypto, FieldCryptoToken } from '../crypto/field-crypto.js';
 import type { IdentityProvider } from './identity-provider.js';
+import type { BearerVerifier } from './oidc.verifier.js';
 
 /** 세션 수명. 슬라이딩 만료로 활동 중에는 연장된다. */
 export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
@@ -158,6 +159,36 @@ export class AuthService {
 
   async markReauthenticated(sessionId: string): Promise<void> {
     await this.db.query('UPDATE auth_sessions SET reauth_at = now() WHERE id = $1', [sessionId]);
+  }
+
+  /**
+   * 대리 호출의 주체를 우리 사용자로 푼다 (A2A).
+   *
+   * **계정을 만들지 않는다.** 로그인 경로와 달리 `provision()`을 부르지 않는다 —
+   * 처음 보는 신원이 대리 호출로 들어왔다면 그건 가입이 아니라 **가입한 적 없는
+   * 사람의 결정 세션을 열려는 것**이다. 크레딧도 기억도 없는 계정이 조용히 생긴다.
+   *
+   * 세션도 만들지 않는다. 대리 호출은 매 요청이 토큰으로 서며, 우리 쪽 세션 수명과
+   * 발급자의 토큰 수명이 따로 노는 상태를 만들지 않는다.
+   */
+  async resolveBearer(
+    verifier: BearerVerifier,
+    token: string,
+  ): Promise<{ userId: string; tenantId: string }> {
+    const { provider, subject } = await verifier.verifyBearer(token);
+
+    const { rows } = await this.db.query<{ user_id: string; tenant_id: string }>(
+      `SELECT il.user_id, tm.tenant_id
+         FROM identity_links il
+         JOIN tenant_members tm ON tm.user_id = il.user_id AND tm.removed_at IS NULL
+         JOIN tenants t ON t.id = tm.tenant_id AND t.kind = 'personal'
+        WHERE il.provider = $1 AND il.subject = $2`,
+      [provider, subject],
+    );
+    // 검증은 통과했지만 우리가 모르는 사람이다. 사유는 구분하지 않는다.
+    if (rows.length === 0) throw new ApiError('UNAUTHENTICATED', '인증에 실패했습니다.');
+
+    return { userId: rows[0].user_id, tenantId: rows[0].tenant_id };
   }
 
   /**

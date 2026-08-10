@@ -17,7 +17,9 @@ export type ErrorCode =
   | 'INVALID_STATE'
   | 'IDEMPOTENCY_CONFLICT'
   | 'SAFETY_LIMITED'
-  | 'RATE_LIMITED';
+  | 'RATE_LIMITED'
+  /** 우리 잘못도 요청자 잘못도 아닌 것. 발급자·모델 같은 바깥이 응답하지 않을 때. */
+  | 'UPSTREAM_UNAVAILABLE';
 
 const STATUS: Record<ErrorCode, number> = {
   VALIDATION_FAILED: 400,
@@ -33,6 +35,7 @@ const STATUS: Record<ErrorCode, number> = {
   IDEMPOTENCY_CONFLICT: 409,
   SAFETY_LIMITED: 422,
   RATE_LIMITED: 429,
+  UPSTREAM_UNAVAILABLE: 503,
 };
 
 export class ApiError extends HttpException {
