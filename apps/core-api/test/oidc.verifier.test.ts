@@ -7,6 +7,7 @@
 import { createSign, generateKeyPairSync, createHmac, type KeyObject } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { OidcBearerVerifier } from '../src/auth/oidc.verifier.js';
+import { OidcIdentityProvider } from '../src/auth/oidc.provider.js';
 import { AuthService } from '../src/auth/auth.service.js';
 import { DevIdentityProvider } from '../src/auth/identity-provider.js';
 import { closeAll, core, crypto as fieldCrypto } from './helpers.js';
@@ -257,4 +258,116 @@ describe('사용자로 풀기', () => {
     );
     return rows[0].count;
   }
+});
+
+/**
+ * 로그인 어댑터 (E-5).
+ *
+ * 대리 호출 검증과 다른 일을 한다 — 그쪽은 이미 받은 토큰을 검사하고 여기는
+ * **인가 코드를 토큰으로 바꾼다.** 바꿔 받은 `id_token`은 같은 검증기를 그대로 탄다.
+ */
+describe('Dex 로그인 어댑터', () => {
+  const CLIENT_ID = 'ethos-web';
+
+  /** 토큰 엔드포인트까지 서빙하는 가짜 발급자. */
+  function dex(idToken: string | null, opts: { tokenOk?: boolean } = {}) {
+    const requests: Array<Record<string, string>> = [];
+    const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
+      const target = url.toString();
+      if (target.endsWith('/.well-known/openid-configuration')) {
+        return {
+          ok: true,
+          json: async () => ({ jwks_uri: `${ISSUER}/keys`, token_endpoint: `${ISSUER}/token` }),
+        };
+      }
+      if (target === `${ISSUER}/keys`) {
+        return {
+          ok: true,
+          json: async () => ({
+            keys: [
+              {
+                ...(publicKey.export({ format: 'jwk' }) as Record<string, unknown>),
+                kid: KID,
+                use: 'sig',
+              },
+            ],
+          }),
+        };
+      }
+      if (target === `${ISSUER}/token`) {
+        requests.push(Object.fromEntries(new URLSearchParams(String(init?.body))));
+        if (opts.tokenOk === false) return { ok: false, json: async () => ({}) };
+        return { ok: true, json: async () => (idToken ? { id_token: idToken } : {}) };
+      }
+      return { ok: false, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+
+    return { fetchImpl, requests };
+  }
+
+  const providerFor = (server: ReturnType<typeof dex>) =>
+    new OidcIdentityProvider({
+      issuer: ISSUER,
+      clientId: CLIENT_ID,
+      clientSecret: 'secret',
+      redirectUri: 'https://ethos.internal/callback',
+      fetchImpl: server.fetchImpl,
+    });
+
+  const idToken = (overrides: Record<string, unknown> = {}) =>
+    sign(valid({ aud: CLIENT_ID, email: 'someone@example.com', ...overrides }));
+
+  it('인가 코드를 신원으로 바꾼다', async () => {
+    const server = dex(idToken());
+
+    const identity = await providerFor(server).verify('auth-code-1');
+
+    expect(identity).toEqual({
+      provider: ISSUER,
+      subject: 'dex-user-1',
+      email: 'someone@example.com',
+    });
+    expect(server.requests[0]).toMatchObject({
+      grant_type: 'authorization_code',
+      code: 'auth-code-1',
+      client_id: CLIENT_ID,
+    });
+  });
+
+  /**
+   * `id_token`의 대상은 **우리 클라이언트 등록**이고 대리 호출의 대상은 서비스다.
+   * 같은 값으로 검사하면 남의 클라이언트에게 발급된 토큰이 통과한다.
+   */
+  it('다른 클라이언트에게 발급된 id_token을 거부한다', async () => {
+    const server = dex(sign(valid({ aud: 'someone-elses-client', email: 'x@example.com' })));
+
+    await expect(providerFor(server).verify('auth-code-1')).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+    });
+  });
+
+  it('서명이 맞지 않는 id_token을 거부한다', async () => {
+    const server = dex(sign(valid({ aud: CLIENT_ID, email: 'x@example.com' }), { key: other.privateKey }));
+
+    await expect(providerFor(server).verify('auth-code-1')).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+    });
+  });
+
+  it('코드 교환이 거절되면 실패한다', async () => {
+    const server = dex(idToken(), { tokenOk: false });
+
+    await expect(providerFor(server).verify('used-code')).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+    });
+  });
+
+  /** 계정 준비와 회고 리마인드가 이메일을 쓴다. 없으면 로그인을 진행할 수 없다. */
+  it('이메일이 없는 id_token으로는 로그인할 수 없다', async () => {
+    const server = dex(sign(valid({ aud: CLIENT_ID })));
+
+    await expect(providerFor(server).verify('auth-code-1')).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+    });
+  });
 });
