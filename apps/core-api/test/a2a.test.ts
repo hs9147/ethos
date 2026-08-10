@@ -128,7 +128,9 @@ describe('안전 게이트 (§2.3)', () => {
 
     expect(ended.status.state).not.toBe('failed');
     expect(ended.status.state).toBe('completed');
-    expect(textOf(ended)).not.toBe('');
+    // **내용이 실려야 종료의 의미가 있다.** `not.toBe('')`로는 부족했다 —
+    // 한동안 여기에 `"Api Error"`가 실려 나갔고 그 단언은 통과했다.
+    expect(textOf(ended)).toContain('1577-0199');
   });
 
   it('중단된 자문의 크레딧은 환원된다', async () => {
