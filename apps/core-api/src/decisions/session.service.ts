@@ -29,6 +29,14 @@ export interface StartedSession {
   fsm_state: string;
   credits_consumed: number;
   wallet_balance: number;
+  /**
+   * 이 응답이 **재생**인가 — 같은 멱등 키로 다시 들어와 원래 세션을 되돌린 것인가.
+   *
+   * 호출자가 시작 직후에 첫 질문을 뽑는다면 이 표시가 필요하다. 세션이 하나인 것만으로는
+   * 부족하다 — 그 안의 질문을 재전송마다 하나씩 태우면 `quick`의 5단계 상한은 사용자가
+   * 한 번도 답하지 않은 채 소진된다.
+   */
+  replayed: boolean;
 }
 
 export interface AnswerResult {
@@ -114,6 +122,7 @@ export class SessionService {
       fsm_state: INITIAL_STAGE,
       credits_consumed: cost,
       wallet_balance: charge.balance,
+      replayed: false,
     };
   }
 
@@ -149,7 +158,41 @@ export class SessionService {
       fsm_state: deserialize(rows[0].fsm_state, rows[0].mode).stage,
       credits_consumed: SESSION_COST[rows[0].mode],
       wallet_balance: charge.balance,
+      replayed: true,
     };
+  }
+
+  /**
+   * 이 멱등 키로 이미 시작해 **지금도 남아 있는** 세션. 없으면 `null`이다.
+   *
+   * `start`가 재요청을 걸러내는 자리는 차감 시점이라, **세션보다 앞서 만드는 자원**은
+   * 이미 만들어진 뒤다. 그런 자원이 있는 호출자는 `start`를 부르기 전에 이것을 본다.
+   *
+   * 키는 쓰였는데 세션이 없는 경우(차감 후 생성 실패 → 환원)에는 `null`을 준다. 그러면
+   * 호출자가 `start`까지 가고, 거기서 "새 키로 다시 시도하라"는 안내를 받는다 —
+   * 여기서 가로채면 그 안내가 "세션을 찾을 수 없습니다"로 바뀐다.
+   */
+  async startedWith(userId: string, idempotencyKey: string): Promise<string | null> {
+    const sessionId = await this.credits.sessionForKey(userId, idempotencyKey);
+    if (!sessionId) return null;
+    const { rowCount } = await this.db.query(
+      'SELECT 1 FROM conversation_sessions WHERE id = $1 AND user_id = $2',
+      [sessionId, userId],
+    );
+    return rowCount ? sessionId : null;
+  }
+
+  /**
+   * 이미 발행된 마지막 질문. 재생 응답이 새 질문을 뽑는 대신 이것을 돌려준다.
+   *
+   * 아직 하나도 나가지 않았으면 `null`이다 — 세션은 만들어졌지만 첫 질문을 뽑기 전에
+   * 응답이 끊긴 경우다. 그때는 재생이 첫 질문을 뽑는 것이 맞다. 이미 나간 질문이 없으므로
+   * 낭비되는 단계도 없다.
+   */
+  async lastIssuedQuestion(sessionId: string, userId: string): Promise<string | null> {
+    const session = await this.load(sessionId, userId);
+    const asked = await this.askedQuestions(sessionId, session.retention_mode);
+    return asked.at(-1) ?? null;
   }
 
   /**
