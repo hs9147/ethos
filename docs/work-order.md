@@ -272,3 +272,62 @@ session.service.ts:159
 **`V9`(고용료 단가)는 넣지 않는다.** 규격 v1.5부터 조건부이고, **`AP-4`(크레딧 판매 단가)가 정해지기 전에는 실을 값이 없다.** 호가가 없어도 등재되고 고용도 된다 — 카드 규격 v1.6 §4.2.
 
 이것이 **`INFRA-11`(카드 게시·ANS 등재·왕복)을 막는다**([배포 가이드](https://github.com/hs9147/chofam/blob/main/docs/deployment-guide.md)).
+
+---
+
+## IR-4 업무지시 — 2026-08-12
+
+### E-8 `X-2`를 확인했다 — 그리고 그 위층이 나왔다
+
+**`X-2`는 닫혔다.** `SESSION_COST`의 `export`를 떼고 `SessionMode`를 독립 선언으로 세운 뒤 **소스 주사 시험**(`credit.service.test.ts:207`)으로 고정한 처리를 확인했다. 지시서 완료 기준 ①은 *"리터럴의 부재"*를 요구했으나 **기준이 실제로 요구한 것은 두 벌이 갈리는 자리의 제거**이고, 이 방식이 그것을 지킨다. **수용한다.**
+
+**그리고 ethos가 붙인 주석이 이 라운드의 지시가 됐다.**
+
+> *"**원장이 society로 가면 이 표도 함께 가고**, 그때 `consume`이 원격 호출로 바뀔 뿐 부르는 자리는 그대로다."*
+
+### E-9 `X-4` — 잔고가 두 축으로 둘이다
+
+```sql
+ethos    credit_wallets ( user_id  uuid primary key, balance int )   -- 사람 단위
+society  credit_lot     ( party_id uuid not null,    amount  int )   -- 파티 단위
+```
+
+**`P-2`를 정면으로 어긴다** — *"파티가 유일한 크레딧 잔고 소유자이자 소비 주체."* **가격표 두 벌은 결과였고 원인은 이것이다.**
+
+**결정은 이미 났다.** [구현 지시서 §4](implementation-order.md)가 `㉮`~`㉱` 넷을 채택했고, **society는 받을 쪽을 다 지었다** — `credit_lot`·`credit_entry`·`spend`·`refund`(`restored`/`unusable`)·`SESSION_COST` 셋. **두 쪽이 각자 다 짓고 이어지지 않았다.**
+
+#### 지금인 이유
+
+**배포 전이라 아직 아무도 잃지 않았다.** 배포 뒤에 고치려면 두 잔고를 합쳐야 하는데 **원장은 추가 전용이라 합칠 수 없다.**
+
+> **`INFRA-2`(ethos 기동)와 `INFRA-7`(society 기동) 사이에 서지 않으면 Phase 1이 두 지갑을 데리고 출발한다**([배포 가이드](https://github.com/hs9147/chofam/blob/main/docs/deployment-guide.md)).
+
+#### 할 것 — society의 API가 선 뒤
+
+| # | | 비고 |
+|---|---|---|
+| ① | **`consume`을 원격 호출로 바꾼다** | `mode`만 보낸다. **멱등 키는 ethos가 만든다** — 세션 시작이 그 키의 주인이다 |
+| ② | **환원을 `refund(sessionId)`로** | `㉯` — **금액만 받는 API를 만들지 않는다.** 응답의 `unusable`을 화면까지 나르는 것은 ethos 몫이다 |
+| ③ | **`SESSION_COST`·`credit_wallets`·`credit_transactions` 제거** | 소스 주사 시험은 **남긴다** — 지키는 대상이 *"두 벌이 아님"*에서 *"금액을 모름"*으로 바뀐다 |
+| ④ | **`㉱` 법정 보존 이관을 같은 라운드에** | `deletion.service.ts`가 `legal_hold`로 가명화 이관하는데 **원장이 가면 그 의무도 간다.** *"나중에 붙이면 그 사이 기간이 미준수"* |
+| ⑤ | **`L-1` 유지** | 차감 지점은 **세션 시작 하나**. 원격이 되어도 그대로다 — 지점이 늘면 society 장애가 대화를 끊는다 |
+
+**호출자 신원(`②`)은 society가 정한다.** ethos 세션은 society 채널 밖이라 `resolveBearingParty` ①이 성립하지 않는다 — **총괄의 후보는 *"그 사람의 솔로 파티"***이고, 확정되면 ethos는 그 값을 실어 보내면 된다.
+
+#### 완료 기준
+
+| # | |
+|---|---|
+| 1 | ethos가 **금액을 모른 채** 차감이 일어난다 |
+| 2 | 같은 멱등 키 재전송이 두 번 차감하지 않는다 |
+| 3 | 환원이 **원래 lot으로** 돌아가고 만료분이 사용자에게 드러난다 |
+| 4 | **ethos에 잔고 테이블이 남아 있지 않다** |
+| 5 | `L-1` 시험이 그대로 통과한다 |
+
+### E-10 카드에 `chofam:scope/party`가 없다 — 별건으로 이미 지시했다
+
+`apps/core-api/src/a2a/agent-card.controller.ts:76`. **`INFRA-11`을 막는다.** 완료 기준은 자가 점검 `V8`이 아니라 `checkCard`가 `ok: true`.
+
+### 대기
+
+`INFRA-2` 기동은 `IB-2`(배포 위치) 뒤다. **배포 가이드에 이 컨테이너에서 겪은 것 둘을 적어 뒀다** — **Redis가 없으면 11건, 마이그레이션(`pnpm db:migrate`)이 없으면 7건이 떨어진다.** 둘 다 채우면 400/400이고, **기동 실패로 오해하기 쉬운 자리다.**
