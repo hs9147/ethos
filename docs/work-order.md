@@ -201,3 +201,59 @@ terra가 `metrics` 모듈을 후보 표면으로 식별했으나 **"terra에게 
 ### 5. 닫힌 것
 
 **재생 결함**(`d94a163`) — 총괄 보고의 표를 전 칸 통과했고 **총괄 제안보다 한 칸 낫다**(*"질문이 아직 하나도 나가지 않았으면 그때는 뽑는다"*). → **society `S-7a` 완료 기준의 마지막 미충족분이 닫혔다.**
+
+---
+
+## IR-3 업무지시 — 2026-08-12
+
+**이 라운드에 ethos가 할 일은 하나다.** 그리고 그것은 정리가 아니라 **결함 제거**다.
+
+### E-7 `X-2` — 가격표가 두 벌이다
+
+society `7ff001a`가 `SESSION_COST = { quick: 1, deep: 5, family: 20 }`을 `src/ledger.ts`에 세웠다. 이는 [구현 지시서 §4 `㉮`](implementation-order.md)의 채택 결과다 — *"가격표를 society에 둔다. ethos는 `mode`만 보낸다."*
+
+**그런데 ethos 상수가 그대로 있다.**
+
+```
+apps/core-api/src/credits/credit.service.ts:20
+  export const SESSION_COST = { quick: 1, deep: 5, family: 20 } as const;
+```
+
+지금은 두 값이 같으므로 아무 일도 일어나지 않는다. **값이 갈리는 날에도 아무 말이 없다** — 원장은 society 값으로 차감하고 화면은 ethos 값을 보여 준다. `R8`이 걸리는 자리다.
+
+#### 삭제에 딸려 오는 것 둘 — 단순 제거가 아니다
+
+**㉠ `SessionMode`가 상수에서 파생된다.**
+
+```
+credit.service.ts:21
+  export type SessionMode = keyof typeof SESSION_COST;
+```
+
+상수가 사라지면 타입도 사라진다. **모드 어휘 자체는 ethos가 계속 알아야 한다** — 요청을 검증하는 쪽이 ethos이기 때문이다. 따라서 **타입은 독립 선언으로 남기고 값만 보낸다.** 어휘가 셋이라는 것은 society가 시험으로 고정해 뒀다(`ledger.test.ts`).
+
+**㉡ `credits_consumed`가 상수를 읽는다.**
+
+```
+session.service.ts:159
+  credits_consumed: SESSION_COST[rows[0].mode],
+```
+
+이것은 **응답에 나가는 값**이고, 지금은 ethos가 자기 상수에서 만든다. **차감을 하지 않은 쪽이 차감액을 답하고 있다.** society `spend()`가 `charged`를 돌려주므로 **그 값을 그대로 싣는다.** 재요청 경로(`replayedStart`)도 같다 — 재요청은 원래의 차감액을 답해야 하고, 그 사실 역시 society가 갖고 있다.
+
+`session.service.ts:83`의 `const cost = SESSION_COST[mode]`와 그 아래 `cost === undefined` 검사도 함께 없어진다. 모르는 모드는 **어휘 검증**에서 걸러야 할 것이지 가격표 조회 실패로 걸러질 것이 아니다.
+
+#### 완료 기준
+
+| # | 검증 |
+|---|---|
+| 1 | ethos 소스 어디에도 **크레딧 금액 리터럴이 없다** — `L-1`과 같은 방식의 소스 주사 시험 |
+| 2 | `SessionMode`가 상수에서 파생되지 않고 독립 선언이다 |
+| 3 | `credits_consumed`가 **society 응답의 `charged`**에서 온다. 최초 시작과 재요청 모두 |
+| 4 | 기존 시험이 전부 통과한다 |
+
+> **`L-1`을 하나 더 세우는 것이지 새 기계장치가 아니다.** `L-1`이 *"차감 지점은 세션 시작 하나"*를 지켰다면, 이번 것은 *"가격을 아는 곳은 ethos가 아니다"*를 지킨다.
+
+### 대기 — 착수하지 않는다
+
+`B5`(Dex)·`B3`·`B4`는 그대로 주관자 실행이다. `B2`(GCP 자격증명)는 해제됐으나 ethos 항목은 없다.
