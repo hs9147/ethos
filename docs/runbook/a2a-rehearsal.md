@@ -74,13 +74,19 @@ curl -s -X POST localhost:3000/a2a \
 ### 멱등 — 같은 `messageId`면 같은 Task
 
 ```
-1회차 messageId=m-1 (taskId 없음) → task 6b1932d8
-2회차 messageId=m-1 (taskId 없음) → task 6b1932d8   차감 없음
+1회차 messageId=m-1 (taskId 없음) → task 6b1932d8  "…안전·법률·의료 위험이 있나요?"
+2회차 messageId=m-1 (taskId 없음) → task 6b1932d8  같은 질문  metadata.replayed=true
+                                                   차감·질문·결정 모두 늘지 않음
 ```
 
 **`taskId`가 아니라 `messageId`가 키다.** 첫 응답을 놓친 클라이언트는 `taskId`를 모르므로
 그것을 키로 삼으면 바로 그 재시도에서 중복 차감이 난다([3차 질의서 R-4](../work-order-inquiry-3.md)).
-S-7a 완료 기준("재시도 시 같은 `session_id`")은 이 방식에서 성립한다.
+
+**확인할 것은 `session_id`가 같은지가 아니라 재전송이 무엇을 소비했는지다.** S-7a 완료
+기준("재시도 시 같은 `session_id`")은 이 방식에서 성립하지만, 그것만으로는 부족하다는
+것이 실측으로 드러났다([4차 실측 보고](../work-order-inquiry-4.md)) — 한동안 세션은
+하나였는데 그 안의 질문이 재전송마다 하나씩 타고 있었다. `quick`은 5단계 상한이라 몇 번의
+재전송이면 사용자가 한 번도 답하지 않은 채 세션이 끝난다.
 
 ### 안전 게이트 — 실패가 아니라 안내를 실은 종료
 

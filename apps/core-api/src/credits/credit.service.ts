@@ -141,6 +141,21 @@ export class CreditService {
   }
 
   /**
+   * 이 멱등 키가 이미 가리키는 세션. 없으면 `null`이다.
+   *
+   * `consume`은 재요청을 스스로 걸러내지만, **그 전에 만들어진 자원까지 되돌리지는
+   * 못한다.** 차감보다 앞서 자원을 만드는 호출자는 차감에 닿기 전에 이것을 먼저 본다.
+   */
+  async sessionForKey(userId: string, idempotencyKey: string): Promise<string | null> {
+    const { rows } = await this.db.query<{ session_id: string | null }>(
+      `SELECT session_id FROM credit_transactions
+        WHERE user_id = $1 AND idempotency_key LIKE $2 LIMIT 1`,
+      [userId, `${idempotencyKey}:%`],
+    );
+    return rows[0]?.session_id ?? null;
+  }
+
+  /**
    * 세션 차감분 환원. 안전 게이트로 중단된 세션에서 호출한다 (API 명세 422 SAFETY_LIMITED).
    * 빠져나간 lot 그대로 되돌려 lot별 잔여가 어긋나지 않게 한다.
    */

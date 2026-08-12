@@ -2,6 +2,8 @@
  * 크레딧 원장 검증. ADR-0002가 약속한 성질이 실제로 성립하는지 확인한다.
  */
 import { randomUUID } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { CreditService } from '../src/credits/credit.service.js';
 import { closeAll, core, createOrder, createUser } from './helpers.js';
@@ -156,5 +158,33 @@ describe('크레딧 원장', () => {
     expect(denied).toHaveLength(2);
     expect(denied.every((m) => /permission denied/i.test(m))).toBe(true);
     expect(await credits.getBalance(userId)).toBe(10);
+  });
+});
+
+/**
+ * `L-1` — **크레딧 차감 지점은 세션 시작 하나다.**
+ *
+ * 이것이 계약이 된 것은 원장이 society로 옮겨 가기로 확정되었기 때문이다
+ * ([IR-2 ①-3 회신 확정](../../../docs/implementation-order.md) §4.3). 차감이 원격
+ * 호출이 되면 **차감 지점의 수가 곧 society 장애가 끊는 대화의 범위**가 된다.
+ * 지금 하나뿐이라서 "새 대화만 열리지 않고 진행 중 대화는 계속 돈다"가 성립한다.
+ *
+ * 지점이 하나 더 생기는 것은 **조용한 변경**이다 — 새 호출이 추가돼도 기존 시험은
+ * 전부 통과한다. 그래서 호출 자리 자체를 센다.
+ */
+describe('차감 지점 (L-1)', () => {
+  it('credits.consume을 부르는 곳은 세션 시작 하나뿐이다', () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) return walk(full);
+        return entry.name.endsWith('.ts') ? [full] : [];
+      });
+
+    const callers = walk(join(import.meta.dirname, '../src'))
+      .filter((file) => readFileSync(file, 'utf8').includes('.consume('))
+      .map((file) => file.replace(/.*\/src\//, 'src/'));
+
+    expect(callers).toEqual(['src/decisions/session.service.ts']);
   });
 });

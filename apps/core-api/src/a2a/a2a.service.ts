@@ -28,6 +28,12 @@ export interface TaskResult {
   status: {
     state: TaskState;
     message: { role: 'agent'; parts: Array<{ kind: 'text'; text: string }> };
+    /**
+     * 재생 표시. **같은 Task·같은 질문을 다시 준다는 뜻**이지 새 턴이 아니다 —
+     * 이것이 없으면 호출자는 재전송의 응답과 새 질문을 구분할 수 없어 같은 문장을
+     * 두 번 사람에게 보낸다.
+     */
+    metadata?: { replayed: true };
   };
 }
 
@@ -53,10 +59,35 @@ export class A2aService {
     messageId: string,
     topic: string,
   ): Promise<TaskResult> {
+    // 재전송이면 **여기서 끝난다.** 결정을 만들기 전에 보는 이유는, 차감이 재요청을
+    // 걸러낼 때쯤이면 결정이 이미 만들어진 뒤여서 재전송마다 대화 없는 결정이 사용자의
+    // 목록에 하나씩 쌓이기 때문이다.
+    const replayed = await this.sessions.startedWith(caller.userId, messageId);
+    if (replayed) return this.replayOf(replayed, caller.userId);
+
     const decision = await this.decisions.create(caller.userId, caller.tenantId, topic);
     const started = await this.sessions.start(caller.userId, decision.id, A2A_MODE, messageId);
+    // 위 확인과 차감 사이에 같은 키가 한 번 더 들어온 경우다. 좁지만 열려 있다.
+    if (started.replayed) return this.replayOf(started.session_id, caller.userId);
+
     const turn = await this.sessions.openingQuestion(started.session_id, caller.userId);
     return this.taskFor(started.session_id, turn);
+  }
+
+  /**
+   * 재전송에 대한 응답. **질문을 새로 뽑지 않는다.**
+   *
+   * 세션이 하나인 것만으로는 부족하다 — 재전송마다 첫 질문을 새로 뽑으면 `quick`의
+   * 5단계 상한이 사용자가 한 번도 답하지 않은 채 소진된다. 사용자가 답할 기회를 얻은
+   * 질문은 언제나 마지막 것 하나뿐이므로, 그것을 그대로 돌려준다.
+   *
+   * 아직 하나도 나가지 않았으면 그때는 뽑는다 — 세션은 만들어졌는데 첫 질문 전에 응답이
+   * 끊긴 경우이고, 낭비되는 단계가 없다.
+   */
+  private async replayOf(sessionId: string, userId: string): Promise<TaskResult> {
+    const issued = await this.sessions.lastIssuedQuestion(sessionId, userId);
+    if (issued) return task(sessionId, 'input-required', issued, { replayed: true });
+    return this.taskFor(sessionId, await this.sessions.openingQuestion(sessionId, userId));
   }
 
   /**
@@ -100,10 +131,19 @@ export class A2aService {
   }
 }
 
-function task(id: string, state: TaskState, text: string): TaskResult {
+function task(
+  id: string,
+  state: TaskState,
+  text: string,
+  metadata?: { replayed: true },
+): TaskResult {
   return {
     id,
     kind: 'task',
-    status: { state, message: { role: 'agent', parts: [{ kind: 'text', text }] } },
+    status: {
+      state,
+      message: { role: 'agent', parts: [{ kind: 'text', text }] },
+      ...(metadata ? { metadata } : {}),
+    },
   };
 }
