@@ -13,7 +13,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
 import { FieldCrypto, FieldCryptoToken } from '../crypto/field-crypto.js';
-import { CreditService, SESSION_COST, type SessionMode } from '../credits/credit.service.js';
+import { CreditService, SESSION_MODES, type SessionMode } from '../credits/credit.service.js';
 import { QuestionService, type Issued, type QuestionGenerator } from '../questions/question.service.js';
 import { deserialize, halt, serialize, type FsmState } from '../questions/fsm.js';
 import { RuleSafetyClassifier, type SafetyClassifier } from '../safety/safety.classifier.js';
@@ -80,9 +80,12 @@ export class SessionService {
     if (cases.length === 0) throw new ApiError('NOT_FOUND', '결정을 찾을 수 없습니다.');
 
     const sessionId = randomUUID();
-    const cost = SESSION_COST[mode];
-    if (cost === undefined) throw new ApiError('VALIDATION_FAILED', '알 수 없는 대화 모드입니다.');
-    const charge = await this.credits.consume(userId, cost, {
+    // **어휘 검증이다. 가격표 조회가 아니다** (IR-3 `X-2`). 모르는 모드는 값을 찾지
+    // 못해서가 아니라 우리가 아는 모드가 아니라서 거절된다.
+    if (!(SESSION_MODES as readonly string[]).includes(mode)) {
+      throw new ApiError('VALIDATION_FAILED', '알 수 없는 대화 모드입니다.');
+    }
+    const charge = await this.credits.consume(userId, mode, {
       reason: `session start (${mode})`,
       sessionId,
       idempotencyKey,
@@ -120,7 +123,7 @@ export class SessionService {
       session_id: sessionId,
       mode,
       fsm_state: INITIAL_STAGE,
-      credits_consumed: cost,
+      credits_consumed: charge.charged,
       wallet_balance: charge.balance,
       replayed: false,
     };
@@ -138,7 +141,7 @@ export class SessionService {
    */
   private async replayedStart(
     userId: string,
-    charge: { balance: number; sessionId: string | null },
+    charge: { charged: number; balance: number; sessionId: string | null },
   ): Promise<StartedSession> {
     const { rows } = await this.db.query<{ id: string; mode: SessionMode; fsm_state: string }>(
       `SELECT id, mode, fsm_state FROM conversation_sessions
@@ -156,7 +159,9 @@ export class SessionService {
       session_id: rows[0].id,
       mode: rows[0].mode,
       fsm_state: deserialize(rows[0].fsm_state, rows[0].mode).stage,
-      credits_consumed: SESSION_COST[rows[0].mode],
+      // **그때 낸 값이다. 지금 가격표가 아니다** — 재요청이 답해야 하는 것은 그 차감의
+      // 사실이고, 그 사실은 원장이 갖고 있다 (IR-3 `X-2` ㉡).
+      credits_consumed: charge.charged,
       wallet_balance: charge.balance,
       replayed: true,
     };

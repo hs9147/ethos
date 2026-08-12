@@ -54,8 +54,8 @@ describe('크레딧 원장', () => {
     );
     await credits.recordPurchase(userId, newOrder, 10, `new-${randomUUID()}`);
 
-    // 5를 쓰면 오래된 lot 3 + 새 lot 2로 나뉘어야 한다.
-    await credits.consume(userId, 5, { reason: 'deep session', idempotencyKey: `c-${randomUUID()}` });
+    // deep(5)을 쓰면 오래된 lot 3 + 새 lot 2로 나뉘어야 한다.
+    await credits.consume(userId, 'deep', { reason: 'deep session', idempotencyKey: `c-${randomUUID()}` });
 
     const { rows } = await core.query<{ lot_order: string; used: number }>(
       `SELECT p.order_id AS lot_order, -SUM(c.amount)::int AS used
@@ -77,7 +77,7 @@ describe('크레딧 원장', () => {
     await credits.recordPurchase(userId, orderId, 3, `buy-${randomUUID()}`);
 
     await expect(
-      credits.consume(userId, 5, { reason: 'deep session', idempotencyKey: `c-${randomUUID()}` }),
+      credits.consume(userId, 'deep', { reason: 'deep session', idempotencyKey: `c-${randomUUID()}` }),
     ).rejects.toMatchObject({ code: 'INSUFFICIENT_CREDITS' });
 
     expect(await credits.getBalance(userId)).toBe(3);
@@ -90,7 +90,7 @@ describe('크레딧 원장', () => {
     await credits.recordPurchase(userId, orderId, 10, `buy-${randomUUID()}`);
 
     const sessionId = randomUUID();
-    await credits.consume(userId, 5, {
+    await credits.consume(userId, 'deep', {
       reason: 'deep session',
       sessionId,
       idempotencyKey: `c-${randomUUID()}`,
@@ -128,7 +128,7 @@ describe('크레딧 원장', () => {
     const { userId } = await createUser();
     const orderId = await createOrder(userId);
     await credits.recordPurchase(userId, orderId, 10, `buy-${randomUUID()}`);
-    await credits.consume(userId, 5, { reason: 'deep', idempotencyKey: `c-${randomUUID()}` });
+    await credits.consume(userId, 'deep', { reason: 'deep', idempotencyKey: `c-${randomUUID()}` });
 
     const mismatches = await credits.reconcile();
     expect(mismatches.find((m) => m.user_id === userId)).toBeUndefined();
@@ -173,18 +173,39 @@ describe('크레딧 원장', () => {
  * 전부 통과한다. 그래서 호출 자리 자체를 센다.
  */
 describe('차감 지점 (L-1)', () => {
-  it('credits.consume을 부르는 곳은 세션 시작 하나뿐이다', () => {
-    const walk = (dir: string): string[] =>
-      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-        const full = join(dir, entry.name);
-        if (entry.isDirectory()) return walk(full);
-        return entry.name.endsWith('.ts') ? [full] : [];
-      });
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) return walk(full);
+      return entry.name.endsWith('.ts') ? [full] : [];
+    });
 
-    const callers = walk(join(import.meta.dirname, '../src'))
-      .filter((file) => readFileSync(file, 'utf8').includes('.consume('))
-      .map((file) => file.replace(/.*\/src\//, 'src/'));
+  const src = (): string[] =>
+    walk(join(import.meta.dirname, '../src')).map((f) => f.replace(/.*\/src\//, 'src/'));
+
+  const read = (file: string): string =>
+    readFileSync(join(import.meta.dirname, '..', file), 'utf8');
+
+  it('credits.consume을 부르는 곳은 세션 시작 하나뿐이다', () => {
+    const callers = src().filter((file) => read(file).includes('.consume('));
 
     expect(callers).toEqual(['src/decisions/session.service.ts']);
+  });
+
+  /**
+   * **가격을 아는 곳은 차감하는 곳 하나다** (IR-3 `X-2`).
+   *
+   * society가 자기 원장 옆에 같은 표를 세웠다. 두 벌이 갈려도 아무 말이 없는 것이
+   * 결함이었다 — 원장은 society 값으로 차감하고 화면은 ethos 값을 보여 준다.
+   * 응답에 실리는 값이 **차감 그 자체**에서 오면 그 어긋남이 생길 자리가 없어진다.
+   *
+   * 원장이 옮겨 가기 전까지 표 자체는 차감 모듈 안에 남는다 — 차감하려면 값을 알아야
+   * 한다. 지킬 수 있는 것은 **그 밖에서는 아무도 모른다**는 것이고, 그것이 결함이
+   * 생기던 자리다.
+   */
+  it('가격표를 읽는 곳은 차감 모듈 밖에 없다', () => {
+    const readers = src().filter((file) => read(file).includes('SESSION_COST'));
+
+    expect(readers).toEqual(['src/credits/credit.service.ts']);
   });
 });

@@ -7,13 +7,14 @@ import { ApiError } from '../common/errors.js';
 import { Auth, type AuthContext } from '../auth/auth.guard.js';
 import { DecisionService } from './decision.service.js';
 import { SessionService } from './session.service.js';
+import { SESSION_MODES } from '../credits/credit.service.js';
 
 const createSchema = z.object({
   title: z.string().min(1).max(200),
   retention_mode: z.enum(['standard', 'ephemeral']).default('standard'),
 });
 
-const startSessionSchema = z.object({ mode: z.enum(['quick', 'deep', 'family']) });
+const startSessionSchema = z.object({ mode: z.enum(SESSION_MODES) });
 
 const commitSchema = z.object({
   statement: z.string().min(1).max(1000),

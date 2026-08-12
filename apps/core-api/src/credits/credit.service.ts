@@ -16,9 +16,24 @@ import type pg from 'pg';
 import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
 
-/** 세션 모드별 크레딧 소비량. 기획서 "크레딧 소비" 표. */
-export const SESSION_COST = { quick: 1, deep: 5, family: 20 } as const;
-export type SessionMode = keyof typeof SESSION_COST;
+/**
+ * 세션 모드의 **어휘**. 가격표에서 파생하지 않는다 (IR-3 `X-2` ㉠).
+ *
+ * 어휘를 아는 것과 값을 아는 것은 다른 일이다 — **요청을 검증하는 쪽은 계속 ethos**이고,
+ * 값을 아는 쪽은 원장이다. 원장이 society로 가도 이 목록은 남는다.
+ */
+export const SESSION_MODES = ['quick', 'deep', 'family'] as const;
+export type SessionMode = (typeof SESSION_MODES)[number];
+
+/**
+ * 세션 모드별 크레딧 소비량. 기획서 "크레딧 소비" 표.
+ *
+ * **내보내지 않는다.** 가격을 아는 곳은 **차감하는 곳 하나**여야 한다 — 밖에서 읽으면
+ * 차감하지 않은 쪽이 차감액을 답하게 되고, 두 값이 갈려도 아무 말이 없다(IR-3 `X-2`).
+ * 원장이 society로 가면 이 표도 함께 가고, 그때 `consume`이 원격 호출로 바뀔 뿐
+ * **부르는 자리는 그대로다.**
+ */
+const SESSION_COST: Record<SessionMode, number> = { quick: 1, deep: 5, family: 20 };
 
 /** 구매 크레딧의 유효기간. 기획서 권고값. */
 export const CREDIT_VALIDITY = '12 months';
@@ -78,30 +93,40 @@ export class CreditService {
   }
 
   /**
-   * 크레딧 차감. 만료가 임박한 lot부터 FIFO로 소진한다.
+   * 세션 차감. 만료가 임박한 lot부터 FIFO로 소진한다.
    * 잔액이 모자라면 402 INSUFFICIENT_CREDITS.
+   *
+   * **금액이 아니라 모드를 받는다** (IR-3 `X-2`). 부르는 쪽이 금액을 정하면 차감하지
+   * 않은 쪽이 가격을 아는 것이 되고, 두 벌의 가격표가 갈려도 아무 말이 없다.
+   * 실제로 빠진 금액은 `charged`로 돌려준다 — **응답에 실릴 값의 출처는 차감 그 자체다.**
    */
   async consume(
     userId: string,
-    amount: number,
+    mode: SessionMode,
     opts: { reason: string; sessionId?: string; idempotencyKey: string },
-  ): Promise<{ balance: number; replayed: boolean; sessionId: string | null }> {
-    // undefined·NaN이 여기까지 오면 DB 제약에서야 걸린다. 그 전에 끊는다.
+  ): Promise<{ charged: number; balance: number; replayed: boolean; sessionId: string | null }> {
+    const amount = SESSION_COST[mode];
+    // 어휘 검증을 통과하지 못한 값이 여기까지 오면 DB 제약에서야 걸린다. 그 전에 끊는다.
     if (!Number.isInteger(amount) || amount <= 0) {
-      throw new ApiError('VALIDATION_FAILED', '차감액은 양의 정수여야 합니다.');
+      throw new ApiError('VALIDATION_FAILED', '알 수 없는 대화 모드입니다.');
     }
 
     return this.db.tx(async (client) => {
       // 재요청 판정. 다중 lot 차감은 행이 여러 개이므로 키에 접미사를 붙인다.
       //
-      // 원래 차감이 가리키던 세션을 함께 돌려준다. 이게 없으면 호출자는 "이미 냈다"만
-      // 알고 "무엇에 냈는지"를 모르므로, 재요청마다 결제 없이 자원을 하나 더 만들게 된다.
-      const replay = await client.query<{ session_id: string | null }>(
-        'SELECT session_id FROM credit_transactions WHERE idempotency_key LIKE $1 LIMIT 1',
+      // 원래 차감이 가리키던 세션과 **그때 실제로 빠진 금액**을 함께 돌려준다. 세션이
+      // 없으면 호출자는 "이미 냈다"만 알고 "무엇에 냈는지"를 모르므로 재요청마다 결제
+      // 없이 자원을 하나 더 만들게 된다. 금액이 없으면 재요청 응답이 **지금 가격표**로
+      // 답하게 되는데, 재요청이 답해야 하는 것은 **그때 낸 값**이다.
+      const replay = await client.query<{ session_id: string | null; charged: number }>(
+        `SELECT session_id, (-sum(amount))::int AS charged
+           FROM credit_transactions WHERE idempotency_key LIKE $1
+          GROUP BY session_id LIMIT 1`,
         [`${opts.idempotencyKey}:%`],
       );
       if (replay.rowCount) {
         return {
+          charged: replay.rows[0].charged,
           balance: await this.balanceIn(client, userId),
           replayed: true,
           sessionId: replay.rows[0].session_id,
@@ -136,7 +161,7 @@ export class CreditService {
       }
 
       const balance = await this.applyToWallet(client, userId, -amount);
-      return { balance, replayed: false, sessionId: opts.sessionId ?? null };
+      return { charged: amount, balance, replayed: false, sessionId: opts.sessionId ?? null };
     });
   }
 
