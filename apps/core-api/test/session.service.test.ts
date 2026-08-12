@@ -61,6 +61,35 @@ describe('결정 세션', () => {
     expect(rowCount).toBe(1);
   });
 
+  /**
+   * **차감액의 출처는 차감 그 자체다** (IR-3 `X-2` ㉡).
+   *
+   * `credits_consumed`는 한동안 ethos 상수에서 만들어졌다 — **차감하지 않은 쪽이
+   * 차감액을 답하고 있었다.** 두 값이 같은 동안에는 아무 일도 일어나지 않으므로,
+   * **원장과 가격표가 다른 상태를 만들어** 어느 쪽을 답하는지 본다. 같은 값으로
+   * 확인하면 상수를 읽어도 시험이 통과한다 — 그것이 이 결함이 살아남은 방식이다.
+   */
+  it('재요청은 지금 가격표가 아니라 그때 낸 값을 답한다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '어느 쪽이 낫나');
+    const key = `s-${randomUUID()}`;
+
+    const first = await sessions.start(userId, decision.id, 'deep', key);
+    expect(first.credits_consumed).toBe(5);
+
+    // "그때 낸 값과 지금 가격표가 다르다"를 만든다. 추가 전용 원장을 이렇게 고치는 것은
+    // 시험에서만 하는 일이고, 확인하려는 것은 금액이 아니라 **값의 출처**다.
+    const { rowCount } = await core.query(
+      `UPDATE credit_transactions SET amount = -4 WHERE session_id = $1 AND kind = 'consume'`,
+      [first.session_id],
+    );
+    expect(rowCount).toBe(1); // 한 lot에서 빠졌다는 전제가 깨지면 아래 단언이 흐려진다
+
+    const again = await sessions.start(userId, decision.id, 'deep', key);
+
+    expect(again.credits_consumed).toBe(4); // 상수를 읽었다면 5다
+  });
+
   /** 재요청은 대개 응답을 놓친 쪽이 보낸다. 이어서 무엇을 할지 알려면 지금 단계가 필요하다. */
   it('재요청은 시작 단계가 아니라 지금 단계를 돌려준다', async () => {
     const { userId, tenantId } = await fundedUser();
