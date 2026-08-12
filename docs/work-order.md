@@ -257,3 +257,18 @@ session.service.ts:159
 ### 대기 — 착수하지 않는다
 
 `B5`(Dex)·`B3`·`B4`는 그대로 주관자 실행이다. `B2`(GCP 자격증명)는 해제됐으나 ethos 항목은 없다.
+
+### 카드에 `chofam:scope/party`가 없다 — 지금 신청하면 등재되지 않는다 (2026-08-12)
+
+**실측했다.** `apps/core-api/src/a2a/agent-card.controller.ts:76`의 skill이 `chofam:kind/*`만 달고 있다. 카드에 `chofam:scope/party`가 있는 곳은 **mentor·afo뿐이다.**
+
+규격 v1.4 §2.3(`V8`)이 *"모든 skill은 `chofam:kind/*` 하나와 함께 `chofam:scope/party`를 갖는다"*로 정했고, **ANS 발급 검사기가 `R10`으로 본다**(`functions/src/services/agentCard.js`). 문서 반영은 됐는데 **카드 코드가 따라오지 않았다.**
+
+| 할 것 | 완료 기준 |
+|---|---|
+| 모든 skill에 `chofam:scope/party` 추가 | **자가 점검 `V8`이 아니라 `checkCard`가 `ok: true`** — 자가 점검은 신청자의 기계에서 돌고 통과 여부가 ANS에 전달되지 않는다 |
+| 카드 시험에 고정 | 빠뜨린 카드가 **등재 심사가 아니라 시험에서** 먼저 걸린다 |
+
+**`V9`(고용료 단가)는 넣지 않는다.** 규격 v1.5부터 조건부이고, **`AP-4`(크레딧 판매 단가)가 정해지기 전에는 실을 값이 없다.** 호가가 없어도 등재되고 고용도 된다 — 카드 규격 v1.6 §4.2.
+
+이것이 **`INFRA-11`(카드 게시·ANS 등재·왕복)을 막는다**([배포 가이드](https://github.com/hs9147/chofam/blob/main/docs/deployment-guide.md)).
