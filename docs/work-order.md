@@ -157,3 +157,103 @@ terra가 `metrics` 모듈을 후보 표면으로 식별했으나 **"terra에게 
 | **ADC** | **주관자 소관, 미준비.** `INFRA-0`에 추가됨 | **E-4 착수 전** |
 | E-6 | terra 집계 제공 여부·범위 | T-M4 전 |
 | ~~D-11~~ | **닫혔다** — 사용자 대리 확정 | — |
+
+---
+
+## IR-2 업무지시 — 2026-08-11
+
+> **근거:** [총괄 업무지시 §6](https://github.com/hs9147/chofam/blob/main/docs/work-orders.md) · [구현 지시서 §3~§5](implementation-order.md)
+
+### 1. **이 라운드 착수 없음** — 그것이 지시다
+
+**설계는 확정됐고 구현은 `B5` 뒤다.** ethos 판단을 총괄이 그대로 확정했다:
+
+> *"상대 엔드포인트도 서비스 신원도 없는 상태에서 지금 `CreditService`를 원격 클라이언트로 바꾸면 **도는 것을 못 도는 것으로 바꾸고 검증도 못 한다.**"*
+
+**다른 저장소를 기다리게 하지 않기 위해 명시한다**([조율 절차 §4-3](https://github.com/hs9147/chofam/blob/main/docs/coordination-protocol.md)).
+
+### 2. 확정된 것 — 착수 시 그대로 쓴다
+
+| # | |
+|---|---|
+| **`E①`** | **옮길 lot이 없다.** 크레딧을 살 수 있는 경로가 코드에 없었다 — **`E②`(이관/동결) 소멸** |
+| **`E③`** | **결합 수용.** 멱등 키는 **하나만**(`:index`는 lot 분할의 일부라 넘기지 않는다) · `402` 유지 · **신원은 `B5`의 서비스 계정 축** |
+| **`E④`** | **lot 단위 환원.** 사유 둘 — 안전 중단 · **세션 생성 실패 보상** |
+| **`E⑤`** | `expireLots`는 **끄기만 한다**(옮길 lot이 없다). society 배치 시작과 같은 창에서 |
+| **`㉮`** | **`SESSION_COST`가 society로 간다.** ethos는 `mode`만 보낸다 |
+| **`㉱`** | **계정 삭제의 법정 보존 이관** — 같은 라운드 |
+| **`L-1`** | **차감 지점은 세션 시작 하나.** **시험이 지킨다**(`credit.service.test.ts`) |
+| **파기 순서** | **society `200`을 받은 뒤에만 `users`를 지운다** — 지우면 `identity_links` CASCADE로 `(issuer,subject)` 복원이 불가능하다 |
+| **미완 환원** | **`conversation_sessions`에 열 하나.** `refund_pending_at`에 **최초 실패 시각**만 — 알림이 필요한 것은 *몇 번*이 아니라 *얼마나 오래*다. 성공하면 `null` |
+
+### 3. 착수 조건
+
+| # | 조건 | 주체 |
+|---|---|---|
+| **`B5`** | Dex — **사용자 발급자 + 서비스 계정 축** | **주관자** |
+| `B3` | `A2A_BASE_URL`·`OIDC_ISSUER` | 주관자(`B-1` 뒤) |
+| `B4` | LLM 실 자격증명(ADC) — `E-4` 착수 조건 | 주관자. **BYOK 제거로 여기로 되돌아왔다** |
+
+### 4. 완료 기준 (착수 후)
+
+> **ethos 세션 시작이 society 원장에서 차감되고 파티 잔고가 `SESSION_COST`만큼 준다. 안전 중단이 lot 단위로 환원된다. 파기 통지가 `200`을 받은 뒤에만 `users`가 지워진다. 그리고 ethos에 남은 잔고 컬럼이 없다.**
+
+### 5. 닫힌 것
+
+**재생 결함**(`d94a163`) — 총괄 보고의 표를 전 칸 통과했고 **총괄 제안보다 한 칸 낫다**(*"질문이 아직 하나도 나가지 않았으면 그때는 뽑는다"*). → **society `S-7a` 완료 기준의 마지막 미충족분이 닫혔다.**
+
+---
+
+## IR-3 업무지시 — 2026-08-12
+
+**이 라운드에 ethos가 할 일은 하나다.** 그리고 그것은 정리가 아니라 **결함 제거**다.
+
+### E-7 `X-2` — 가격표가 두 벌이다
+
+society `7ff001a`가 `SESSION_COST = { quick: 1, deep: 5, family: 20 }`을 `src/ledger.ts`에 세웠다. 이는 [구현 지시서 §4 `㉮`](implementation-order.md)의 채택 결과다 — *"가격표를 society에 둔다. ethos는 `mode`만 보낸다."*
+
+**그런데 ethos 상수가 그대로 있다.**
+
+```
+apps/core-api/src/credits/credit.service.ts:20
+  export const SESSION_COST = { quick: 1, deep: 5, family: 20 } as const;
+```
+
+지금은 두 값이 같으므로 아무 일도 일어나지 않는다. **값이 갈리는 날에도 아무 말이 없다** — 원장은 society 값으로 차감하고 화면은 ethos 값을 보여 준다. `R8`이 걸리는 자리다.
+
+#### 삭제에 딸려 오는 것 둘 — 단순 제거가 아니다
+
+**㉠ `SessionMode`가 상수에서 파생된다.**
+
+```
+credit.service.ts:21
+  export type SessionMode = keyof typeof SESSION_COST;
+```
+
+상수가 사라지면 타입도 사라진다. **모드 어휘 자체는 ethos가 계속 알아야 한다** — 요청을 검증하는 쪽이 ethos이기 때문이다. 따라서 **타입은 독립 선언으로 남기고 값만 보낸다.** 어휘가 셋이라는 것은 society가 시험으로 고정해 뒀다(`ledger.test.ts`).
+
+**㉡ `credits_consumed`가 상수를 읽는다.**
+
+```
+session.service.ts:159
+  credits_consumed: SESSION_COST[rows[0].mode],
+```
+
+이것은 **응답에 나가는 값**이고, 지금은 ethos가 자기 상수에서 만든다. **차감을 하지 않은 쪽이 차감액을 답하고 있다.** society `spend()`가 `charged`를 돌려주므로 **그 값을 그대로 싣는다.** 재요청 경로(`replayedStart`)도 같다 — 재요청은 원래의 차감액을 답해야 하고, 그 사실 역시 society가 갖고 있다.
+
+`session.service.ts:83`의 `const cost = SESSION_COST[mode]`와 그 아래 `cost === undefined` 검사도 함께 없어진다. 모르는 모드는 **어휘 검증**에서 걸러야 할 것이지 가격표 조회 실패로 걸러질 것이 아니다.
+
+#### 완료 기준
+
+| # | 검증 |
+|---|---|
+| 1 | ethos 소스 어디에도 **크레딧 금액 리터럴이 없다** — `L-1`과 같은 방식의 소스 주사 시험 |
+| 2 | `SessionMode`가 상수에서 파생되지 않고 독립 선언이다 |
+| 3 | `credits_consumed`가 **society 응답의 `charged`**에서 온다. 최초 시작과 재요청 모두 |
+| 4 | 기존 시험이 전부 통과한다 |
+
+> **`L-1`을 하나 더 세우는 것이지 새 기계장치가 아니다.** `L-1`이 *"차감 지점은 세션 시작 하나"*를 지켰다면, 이번 것은 *"가격을 아는 곳은 ethos가 아니다"*를 지킨다.
+
+### 대기 — 착수하지 않는다
+
+`B5`(Dex)·`B3`·`B4`는 그대로 주관자 실행이다. `B2`(GCP 자격증명)는 해제됐으나 ethos 항목은 없다.
