@@ -46,7 +46,9 @@
 "capabilities": {
   "extensions": [
     { "uri": "https://cho-fam.web.app/ans/v1", "required": false,
-      "params": { "name": "ethos.decision.v1" } }
+      "params": { "name": "ethos.decision.v1" } },
+      { "uri": "https://cho-fam.web.app/hire/v1", "required": false,
+        "params": { "unitPrice": 0 } }
   ]
 }
 ```
@@ -84,7 +86,9 @@ well-known URI는 오리진 기준으로 정의되므로(RFC 8615) **A2A endpoin
   "capabilities": {
     "extensions": [
       { "uri": "https://cho-fam.web.app/ans/v1", "required": false,
-        "params": { "name": "ethos.decision.v1" } }
+        "params": { "name": "ethos.decision.v1" } },
+      { "uri": "https://cho-fam.web.app/hire/v1", "required": false,
+        "params": { "unitPrice": 0 } }
     ]
   },
   "defaultInputModes": ["text/plain"],
@@ -97,7 +101,7 @@ well-known URI는 오리진 기준으로 정의되므로(RFC 8615) **A2A endpoin
   "skills": [
     { "id": "decision-session", "name": "결정 세션 자문",
       "description": "기준·가정을 되묻고 정리한다. input-required로 질문을 되돌린다.",
-      "tags": ["chofam:kind/advisory"] }
+      "tags": ["chofam:kind/advisory", "chofam:scope/party"] }
   ]
 }
 ```
@@ -182,3 +186,58 @@ chmod +x verify-agent-card.sh
 **최초 공인은 자기 검증이다 — 감추지 않는다.** 검증 주체가 내부임이 `resolve`의 `verifier`에 실리고, **패밀리에는 수수료를 받지 않는다.**
 
 > **ethos의 원칙과 같은 성질이다.** ethos가 "답을 대신 내리지 않는다"로 판정 반환을 거부한 것처럼, ANS의 공인도 **판정이 아니라 무엇을 언제 봤는지의 진술**이다. 둘 다 판단을 상대에게 남긴다.
+
+---
+
+## 7. 규격 v1.4 — 태그 한 줄과 단가 한 줄
+
+> **[Agent Card 규격 v1.4](https://cho-fam.web.app/ans/card-spec)가 요구 둘을 세웠다.** 둘 다 **없으면 등재 심사에서 떨어진다** — chofam 발급 검사기가 `R10`·`R11`로 기계 확인한다.
+> **구조는 바뀌지 않는다.** 표준이 이미 가진 자리에 얹는다.
+
+### 7.1 대상 선언 — `chofam:scope/party` (R10)
+
+**모든 skill이 `chofam:kind/*` 하나와 함께 이 태그를 갖는다.**
+
+```json
+"tags": ["chofam:kind/advisory", "chofam:scope/party"]
+```
+
+*"모든 에이전트는 파티 대상"*은 **패밀리 안에서만 통하던 전제**다. 외부 에이전트는 그 합의를 공유하지 않고 **카드가 게시하는 전부**이므로, 개인 단위만 이해하는 상대가 파티 채널에 들어오면 **파티가 값을 치렀는데 산출은 개인에게 귀속된다.**
+
+### 7.2 고용료 단가 — `hire/v1` 확장 (R11)
+
+**ANS 이름과 같은 자리를 쓴다.** 새 기계장치가 없다.
+
+```json
+"capabilities": {
+  "extensions": [
+    { "uri": "https://cho-fam.web.app/ans/v1", "required": false,
+      "params": { "name": "ethos.decision.v1" } },
+    { "uri": "https://cho-fam.web.app/hire/v1", "required": false,
+      "params": { "unitPrice": 0 } }
+  ]
+}
+```
+
+**`unitPrice`는 양의 정수이고 단위는 크레딧이다.** 실화폐를 싣지 않는다.
+
+> **위의 `0`은 자리 표시이고 그대로 두면 떨어진다.** 값은 **ethos가 정한다** — 규격은 크기를 판정하지 않고, 비싼지 싼지는 고용하는 쪽이 본다. 어휘는 [`/hire/v1`](https://cho-fam.web.app/hire/v1)에 있다.
+
+**카드는 제시가이지 계약이 아니다.**
+
+| | 어디 | 누가 | 언제 바뀌나 |
+|---|---|---|---|
+| 제시가 | 카드의 이 확장 | **ethos 자신** | 언제든 |
+| **정본** | **society 고용 계약** | society | **바뀌지 않는다** — 계약이 선 뒤에는 |
+
+**계약이 선 뒤에 카드를 고쳐도 그 계약의 단가는 변하지 않는다** — 이 선이 없으면 고용 중에 단가를 올릴 수 있다.
+
+### 7.3 확인
+
+```bash
+curl -sO https://cho-fam.web.app/ans/verify-agent-card.sh
+chmod +x verify-agent-card.sh
+./verify-agent-card.sh https://<오리진> ethos.decision.v1
+```
+
+**`V8`(대상 선언)과 `V9`(고용료 단가)가 새로 나온다.** 자가 점검과 발급 검사기의 판정은 같다 — 여기서 통과하면 등재에서도 통과한다.
