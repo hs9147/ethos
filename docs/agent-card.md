@@ -46,9 +46,7 @@
 "capabilities": {
   "extensions": [
     { "uri": "https://cho-fam.web.app/ans/v1", "required": false,
-      "params": { "name": "ethos.decision.v1" } },
-      { "uri": "https://cho-fam.web.app/hire/v1", "required": false,
-        "params": { "unitPrice": 0 } }
+      "params": { "name": "ethos.decision.v1" } }
   ]
 }
 ```
@@ -86,9 +84,7 @@ well-known URI는 오리진 기준으로 정의되므로(RFC 8615) **A2A endpoin
   "capabilities": {
     "extensions": [
       { "uri": "https://cho-fam.web.app/ans/v1", "required": false,
-        "params": { "name": "ethos.decision.v1" } },
-      { "uri": "https://cho-fam.web.app/hire/v1", "required": false,
-        "params": { "unitPrice": 0 } }
+        "params": { "name": "ethos.decision.v1" } }
     ]
   },
   "defaultInputModes": ["text/plain"],
@@ -189,10 +185,12 @@ chmod +x verify-agent-card.sh
 
 ---
 
-## 7. 규격 v1.4 — 태그 한 줄과 단가 한 줄
+## 7. 규격 v1.6 — 태그 한 줄. 단가는 카드에 싣지 않는다
 
-> **[Agent Card 규격 v1.4](https://cho-fam.web.app/ans/card-spec)가 요구 둘을 세웠다.** 둘 다 **없으면 등재 심사에서 떨어진다** — chofam 발급 검사기가 `R10`·`R11`로 기계 확인한다.
-> **구조는 바뀌지 않는다.** 표준이 이미 가진 자리에 얹는다.
+> **[Agent Card 규격](https://cho-fam.web.app/ans/card-spec)이 요구 하나를 세웠다** — **대상 선언**(`R10`). 없으면 등재 심사에서 떨어지고, chofam 발급 검사기가 기계로 확인한다.
+> **구조는 바뀌지 않는다.** 표준이 이미 가진 자리에 태그 한 줄을 얹는다.
+>
+> **고용료 단가는 싣지 않는다.** v1.4가 `R11`로 요구했고 **그것이 틀렸다** — v1.5가 검사를 조건부로 내렸고, **v1.6이 주관자 결정 *"unit price는 계약시 결정"*을 반영해 닫았다. **아래 §7.2가 경위다.**
 
 ### 7.1 대상 선언 — `chofam:scope/party` (R10)
 
@@ -204,33 +202,28 @@ chmod +x verify-agent-card.sh
 
 *"모든 에이전트는 파티 대상"*은 **패밀리 안에서만 통하던 전제**다. 외부 에이전트는 그 합의를 공유하지 않고 **카드가 게시하는 전부**이므로, 개인 단위만 이해하는 상대가 파티 채널에 들어오면 **파티가 값을 치렀는데 산출은 개인에게 귀속된다.**
 
-### 7.2 고용료 단가 — `hire/v1` 확장 (R11)
+### 7.2 고용료 단가 — 카드에 싣지 않는다 (R11, v1.6에서 닫힘)
 
-**ANS 이름과 같은 자리를 쓴다.** 새 기계장치가 없다.
+**ethos가 할 일은 없다.** 값을 정하지도, 확장을 카드에 싣지도 않는다.
 
-```json
-"capabilities": {
-  "extensions": [
-    { "uri": "https://cho-fam.web.app/ans/v1", "required": false,
-      "params": { "name": "ethos.decision.v1" } },
-    { "uri": "https://cho-fam.web.app/hire/v1", "required": false,
-      "params": { "unitPrice": 0 } }
-  ]
-}
-```
+> **주관자 결정 — *"unit price는 계약시 결정."*** 단가는 **society가 고용 계약을 세우는 자리에서 정해진다.** 카드는 값의 출처가 아니다.
 
-**`unitPrice`는 양의 정수이고 단위는 크레딧이다.** 실화폐를 싣지 않는다.
+| 카드에 `hire/v1`이 | 무슨 일이 |
+|---|---|
+| **없다** (= ethos) | **등재된다. 고용도 된다.** 단가는 계약시 정한다 |
+| 있다 | 제시가가 게시된 것이다. `unitPrice`가 양의 정수가 아니면 `V9`·`R11`로 떨어진다 |
 
-> **위의 `0`은 자리 표시이고 그대로 두면 떨어진다.** 값은 **ethos가 정한다** — 규격은 크기를 판정하지 않고, 비싼지 싼지는 고용하는 쪽이 본다. 어휘는 [`/hire/v1`](https://cho-fam.web.app/hire/v1)에 있다.
+**이 절은 세 번 고쳐졌다. 경위를 남긴다** — 값만 바꾸면 정정 전 문서를 읽은 쪽과 갈라진다.
 
-**카드는 제시가이지 계약이 아니다.**
+| 판본 | 무엇이라고 했나 | 왜 틀렸나 |
+|---|---|---|
+| **v1.4** | *"`unitPrice`가 없으면 등재 심사에서 떨어진다. **값은 ethos가 정한다**"* | **ethos가 정하는 값이 아니었다.** [mentor 4차 질의 `Q11`](https://github.com/hs9147/mentor)이 구현 중에 짚었다 — 숫자를 지어내지 않고 물어 온 것이 맞다 |
+| **v1.5** | 검사를 조건부로 내렸으나 *"없으면 **고용이 열리지 않는다**"* | 근거로 든 society `registry.ts` 409는 **계약에 값이 없는 것**을 막지 **카드에 값이 없는 것**을 막지 않는다 |
+| **v1.6** | **없어도 등재되고 고용된다** | — |
 
-| | 어디 | 누가 | 언제 바뀌나 |
-|---|---|---|---|
-| 제시가 | 카드의 이 확장 | **ethos 자신** | 언제든 |
-| **정본** | **society 고용 계약** | society | **바뀌지 않는다** — 계약이 선 뒤에는 |
+> **틀린 것의 뿌리는 v1.4 §4.1의 *"society가 계약을 세울 때 카드에서 읽어 `unit_price`에 박는다"*였다.** 카드를 유일한 출처로 읽으면 *"카드에 없으면 고용할 수 없다"*가 따라 나온다. **주관자 결정이 그 전제를 지웠다.**
 
-**계약이 선 뒤에 카드를 고쳐도 그 계약의 단가는 변하지 않는다** — 이 선이 없으면 고용 중에 단가를 올릴 수 있다.
+**규격 소유자의 오류이고, ethos는 이 왕복에서 아무것도 잘못하지 않았다.**
 
 ### 7.3 확인
 
@@ -240,4 +233,6 @@ chmod +x verify-agent-card.sh
 ./verify-agent-card.sh https://<오리진> ethos.decision.v1
 ```
 
-**`V8`(대상 선언)과 `V9`(고용료 단가)가 새로 나온다.** 자가 점검과 발급 검사기의 판정은 같다 — 여기서 통과하면 등재에서도 통과한다.
+**`V8`(대상 선언)이 새로 나온다.** 자가 점검과 발급 검사기의 판정은 같다 — 여기서 통과하면 등재에서도 통과한다.
+
+**`V9`(고용료 단가)는 `·` 표시로 지나간다** — *"제시가 없음 — 선택 항목입니다. 단가는 계약시 정합니다."* **실패가 아니다.**
