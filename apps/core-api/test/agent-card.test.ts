@@ -57,6 +57,19 @@ describe('규격 요구', () => {
     }
   });
 
+  /**
+   * **대상 선언**(v1.6 §7.1). 문서에는 반영됐는데 카드 코드가 따라오지 않아
+   * `R10` 미충족이었다 — 그 사이 신청했다면 등재 심사에서 떨어졌다.
+   *
+   * **빠뜨린 카드가 심사가 아니라 여기서 먼저 걸리게 한다.** skill이 하나뿐인 지금은
+   * 눈으로도 보이지만, 하나 더 붙는 날 조용히 빠지는 것이 이 태그다.
+   */
+  it('모든 skill이 대상 선언을 갖는다 (V8 · R10)', () => {
+    for (const skill of card.skills) {
+      expect(skill.tags).toContain('chofam:scope/party');
+    }
+  });
+
   it('확장이 ANS 이름을 담는다 (V5)', () => {
     const ans = card.capabilities.extensions.find((e) => e.params?.name);
     expect(ans?.params.name).toBe(ANS_NAME);

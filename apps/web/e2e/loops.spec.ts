@@ -117,6 +117,16 @@ test.describe('유료 루프 — 결정', () => {
     // 안전 확인이라는 사실은 설명에서 확인한다.
     await page.getByRole('button', { name: '왜 이 질문인가' }).click();
     await expect(page.getByTestId('reason')).toContainText('위험');
+
+    // **안전 확인에는 화면 이름이 없다** — 모든 절차에 앞서는 관문이지 여덟 중
+    // 하나가 아니다 (E-12). 이름을 붙이면 한 칸으로 보인다.
+    await expect(page.getByTestId('stage-name')).toHaveCount(0);
+
+    // 다음 질문(誠意)부터 이름이 붙고, **계약값은 화면에 나가지 않는다**(V-2).
+    await page.getByLabel('답변').fill('급한 위험은 없습니다.');
+    await page.getByRole('button', { name: '답변' }).click();
+    await expect(page.getByTestId('stage-name')).toHaveText('단계 · 誠意');
+    await expect(page.getByTestId('stage-name')).not.toContainText('framing');
   });
 
   test('대화를 마치면 결정문을 직접 쓰고 확정한다', async ({ page }) => {

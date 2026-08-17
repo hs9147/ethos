@@ -81,7 +81,8 @@ export interface Issued {
   kind: 'question' | 'interim_summary' | 'complete';
   text?: string;
   stage?: string;
-  question_type?: string;
+  /** 서버가 내는 이름 그대로다. `question_type`으로 적혀 있었고 그 값은 늘 비어 있었다. */
+  questionType?: string;
   reason?: string;
 }
 

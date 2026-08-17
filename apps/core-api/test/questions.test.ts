@@ -86,6 +86,35 @@ describe('FSM 단계 전이', () => {
     expect(questions).toBeLessThanOrEqual(5);
   });
 
+  /**
+   * `正心` — 판단을 미는 감정을 묻는 유형 (E-11).
+   *
+   * **`optional`에 넣었다면 이 시험은 실패한다.** `pickType`은 필수를 다 쓴 뒤
+   * `askedInStage >= min`이면 멈추므로, 지금 표에서 선택 유형은 한 번도 뽑히지 않는다.
+   * 유형만 늘고 질문은 나가지 않는 것과 **나가는 것**의 차이를 여기서 고정한다.
+   */
+  it('깊은 결정과 가족 합의에서 감정 점검이 반드시 나온다', () => {
+    for (const mode of ['deep', 'family'] as const) {
+      const { trail } = runToCompletion(initialState(mode));
+      const types = trail.flatMap((d) => (d.kind === 'question' ? [d.questionType] : []));
+      expect(types).toContain('emotion');
+    }
+  });
+
+  /**
+   * **`quick`에는 넣지 않는다.** 다섯 단계에 하나씩이 곧 상한(3~5개)이라
+   * 하나를 더하면 여섯이 된다 — `正心`을 넣으려면 무엇이 빠져야 하고, 그것은
+   * 유형 하나를 더하는 일이 아니라 모드를 다시 짜는 일이다.
+   *
+   * `quick`은 이미 여덟 절차 중 다섯을 갖지 않는다. 축약된 절차인 것이지
+   * 절차가 망가진 것이 아니다.
+   */
+  it('빠른 성찰에는 감정 점검이 들어가지 않는다', () => {
+    const { trail } = runToCompletion(initialState('quick'));
+    const types = trail.flatMap((d) => (d.kind === 'question' ? [d.questionType] : []));
+    expect(types).not.toContain('emotion');
+  });
+
   it('모든 단계를 지나면 완료로 끝난다', () => {
     const { trail, state } = runToCompletion(initialState('deep'));
     expect(trail.at(-1)?.kind).toBe('complete');

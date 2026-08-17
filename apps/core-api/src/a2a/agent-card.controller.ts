@@ -73,7 +73,14 @@ export function buildAgentCard(baseUrl: string): AgentCard {
         id: 'decision-session',
         name: '결정 세션 자문',
         description: '기준·가정을 되묻고 정리한다. input-required로 질문을 되돌린다.',
-        tags: ['chofam:kind/advisory'],
+        // **대상 선언**(규격 v1.6 §7.1 `R10`). *"모든 에이전트는 파티 대상"*은 패밀리
+        // 안에서만 통하던 전제이고, **카드가 게시하는 것이 전부**다 — 개인 단위만
+        // 이해하는 외부 에이전트가 파티 채널에 들어오면 파티가 값을 치른 산출이
+        // 개인에게 귀속된다.
+        //
+        // **호가(`hire/v1`)는 싣지 않는다**(§7.2). 크레딧↔실화폐 환산(`ⓐ`)이 서기
+        // 전에는 크레딧으로 값을 말할 방법이 없고, 호가가 없어도 등재되고 고용된다.
+        tags: ['chofam:kind/advisory', 'chofam:scope/party'],
       },
     ],
   };
