@@ -51,7 +51,7 @@ ETHOS_LLM=mock 으로 실 LLM 없이 완주
 | **E-6** | terra 집계 제공 여부 | **terra의 요구 특정(T-9) 선행.** ADR-0009 기준으로 판정하겠다고 이미 회신했다 | terra |
 | **E-7** | ANS 심사·공인 인터뷰 | **완료 기준 6개 중 5개 충족.** 남은 하나는 자격증명이 아니라 **인터뷰할 상대**다 | chofam |
 | **E-9 `X-4`** | 크레딧 원장 society 이관 | **society의 `accrue`와 크레딧 API.** 순서가 지시로 정해졌고 ethos는 `2`를 기다린다 | society |
-| **E-10** | 카드 대상 선언 `checkCard` | **카드 태그는 넣었다.** `checkCard`는 게시 뒤 등재에서 도는 ANS 쪽 검사기이고, 여기서 `cho-fam.web.app`이 닿지 않는다 | chofam · `B3` |
+| **E-10** | 카드 대상 선언 `checkCard` | **카드 태그는 넣었다.** `checkCard`는 게시 뒤 등재에서 도는 ANS 쪽 검사기이고, 여기서 `cho-fam.com`이 닿지 않는다 | chofam · `B3` |
 | **E-12** | 화면 어휘 | **중립 안을 냈다**([8차 답변](work-order-answer-8.md)). 낱말이 용어 구분 정본에 오른 뒤에 넣는다(`V-3`) | 총괄 |
 
 ### E-4 — 왕복은 돌려 봤다. 남은 것은 값이다
