@@ -38,6 +38,24 @@ const SESSION_COST: Record<SessionMode, number> = { quick: 1, deep: 5, family: 2
 /** 구매 크레딧의 유효기간. 기획서 권고값. */
 export const CREDIT_VALIDITY = '12 months';
 
+/**
+ * `키:번호` 행을 고르는 조건. **`LIKE`를 쓰지 않는다.**
+ *
+ * 멱등 키는 **클라이언트가 만든다** — `Idempotency-Key` 헤더이고 A2A에서는
+ * `message.messageId`다. 그것을 `LIKE '키:%'` 패턴에 그대로 넣으면 `_`와 `%`가
+ * 와일드카드로 산다.
+ *
+ * - `msg_123`은 흔한 모양이고, 이 키는 **다른 키 `msgX123`의 차감을 자기 것으로 본다.**
+ *   그러면 새 세션을 열려던 요청이 **이전 세션을 재생으로 돌려받고**, 방금 만든 결정은
+ *   대화가 붙지 않은 채 남는다. 사용자는 답한 적 없는 대화의 한복판을 보게 된다.
+ * - `%` 하나면 그 사용자의 **아무 차감이나** 걸린다.
+ *
+ * 접미사가 숫자인 것까지 본다. 접두만 보면 키 `abc`가 키 `abc:0`의 행(`abc:0:0`)까지
+ * 자기 것으로 본다 — 같은 종류의 모호함이다.
+ */
+const SAME_KEY = `left(idempotency_key, length($KEY) + 1) = $KEY || ':'
+                  AND substring(idempotency_key from length($KEY) + 2) ~ '^[0-9]+$'`;
+
 interface Lot {
   id: string;
   remaining: number;
@@ -120,9 +138,9 @@ export class CreditService {
       // 답하게 되는데, 재요청이 답해야 하는 것은 **그때 낸 값**이다.
       const replay = await client.query<{ session_id: string | null; charged: number }>(
         `SELECT session_id, (-sum(amount))::int AS charged
-           FROM credit_transactions WHERE idempotency_key LIKE $1
+           FROM credit_transactions WHERE ${SAME_KEY.replaceAll('$KEY', '$1')}
           GROUP BY session_id LIMIT 1`,
-        [`${opts.idempotencyKey}:%`],
+        [opts.idempotencyKey],
       );
       if (replay.rowCount) {
         return {
@@ -174,8 +192,8 @@ export class CreditService {
   async sessionForKey(userId: string, idempotencyKey: string): Promise<string | null> {
     const { rows } = await this.db.query<{ session_id: string | null }>(
       `SELECT session_id FROM credit_transactions
-        WHERE user_id = $1 AND idempotency_key LIKE $2 LIMIT 1`,
-      [userId, `${idempotencyKey}:%`],
+        WHERE user_id = $1 AND ${SAME_KEY.replaceAll('$KEY', '$2')} LIMIT 1`,
+      [userId, idempotencyKey],
     );
     return rows[0]?.session_id ?? null;
   }
@@ -187,9 +205,10 @@ export class CreditService {
   async refundSession(userId: string, sessionId: string, reason: string): Promise<number> {
     return this.db.tx(async (client) => {
       const key = `refund:${sessionId}`;
-      const replay = await client.query('SELECT 1 FROM credit_transactions WHERE idempotency_key LIKE $1', [
-        `${key}:%`,
-      ]);
+      const replay = await client.query(
+        `SELECT 1 FROM credit_transactions WHERE ${SAME_KEY.replaceAll('$KEY', '$1')}`,
+        [key],
+      );
       if (replay.rowCount) return this.balanceIn(client, userId);
 
       const { rows: consumed } = await client.query<{ lot_id: string; amount: number }>(

@@ -90,6 +90,38 @@ describe('결정 세션', () => {
     expect(again.credits_consumed).toBe(4); // 상수를 읽었다면 5다
   });
 
+  /**
+   * **멱등 키는 클라이언트가 만든다.**
+   *
+   * 한동안 그 값이 `LIKE '키:%'` 패턴에 그대로 들어갔다. `msg_123`은 흔한 모양이고
+   * 거기서 `_`는 와일드카드라 **`msgX123`의 차감을 자기 것으로 봤다** — 새 세션을
+   * 열려던 요청이 남의 세션을 재생으로 돌려받고, 방금 만든 결정은 대화가 붙지 않은 채
+   * 남았다. 사용자는 **답한 적 없는 대화의 한복판**을 보게 된다.
+   *
+   * 두 키가 실제로 갈리는지만 본다. 값이 아니라 **갈림**이 확인 대상이다.
+   */
+  it('밑줄이 든 멱등 키가 다른 키의 차감을 재생으로 보지 않는다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const first = await decisions.create(userId, tenantId, '첫 결정');
+    const second = await decisions.create(userId, tenantId, '둘째 결정');
+
+    const a = await sessions.start(userId, first.id, 'quick', 'msgX123');
+    const b = await sessions.start(userId, second.id, 'quick', 'msg_123');
+
+    expect(b.session_id).not.toBe(a.session_id);
+    expect(b.replayed).toBe(false);
+  });
+
+  /** `%` 하나면 그 사용자의 아무 차감이나 걸렸다. 키가 아니라 패턴이었기 때문이다. */
+  it('와일드카드만 든 키는 아무 세션도 찾지 못한다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '어떤 결정');
+    await sessions.start(userId, decision.id, 'quick', `s-${randomUUID()}`);
+
+    expect(await sessions.startedWith(userId, '%')).toBeNull();
+    expect(await sessions.startedWith(userId, '_')).toBeNull();
+  });
+
   /** 재요청은 대개 응답을 놓친 쪽이 보낸다. 이어서 무엇을 할지 알려면 지금 단계가 필요하다. */
   it('재요청은 시작 단계가 아니라 지금 단계를 돌려준다', async () => {
     const { userId, tenantId } = await fundedUser();

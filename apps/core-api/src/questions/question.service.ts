@@ -69,6 +69,7 @@ const REASONS: Record<QuestionType, string> = {
   identity: '선택이 되고자 하는 방향과 맞는지 확인합니다.',
   fairness: '부담과 발언권의 불균형을 점검합니다.',
   legacy: '장기적 관점에서 이 결정을 어떻게 보게 될지 확인합니다.',
+  emotion: '판단을 밀고 있는 감정을 이름 붙여 드러냅니다. 점수로 재지 않습니다.',
   action: '성찰을 실행으로 옮기기 위해 다음 행동을 정합니다.',
 };
 

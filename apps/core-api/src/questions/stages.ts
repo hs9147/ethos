@@ -33,6 +33,7 @@ export type QuestionType =
   | 'identity'
   | 'fairness'
   | 'legacy'
+  | 'emotion'
   | 'action';
 
 export interface StageSpec {
@@ -139,10 +140,16 @@ export const STAGES: readonly StageSpec[] = [
     id: 'coherence',
     min: 1,
     max: 2,
-    required: ['identity'],
+    // `emotion`을 **필수로** 넣는다. `optional`은 지금 한 번도 뽑히지 않는다 —
+    // `pickType`이 필수를 다 쓴 뒤 `askedInStage >= min`이면 멈추기 때문이다.
+    // 선택에 넣으면 유형만 늘고 질문은 나가지 않는다.
+    required: ['identity', 'emotion'],
     optional: ['legacy'],
     fallback: {
       identity: '이 선택은 어떤 사람이 되려는 방향과 맞나요?',
+      // **이름을 붙이게 하고 값으로 만들지 않는다** — 점수를 만들면 그 수치가
+      // 근거처럼 보인다. 감정을 분류하는 어떤 목록도 여기에 들어오지 않는다.
+      emotion: '지금 이 판단을 밀고 있는 감정에 이름을 붙인다면 무엇인가요?',
       legacy: '다음 세대가 이 결정을 어떻게 평가하길 바라나요?',
     },
   },
