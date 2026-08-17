@@ -9,6 +9,7 @@ coverage/
 
 # 배포 비밀. 서비스 계정 키가 여기 들어간다.
 deploy/secrets/
+deploy/docker-compose.override.yml
 apps/web/dist/
 apps/web/test-results/
 apps/web/playwright-report/
