@@ -395,7 +395,7 @@ society에 **적립 연산이 없다**(`credit_entry.kind`가 `consume`·`refund
 
 ### E-12 화면 어휘 — `StageId`를 개명하지 않는다
 
-**성리학 어휘는 화면의 말이다.** 매핑 정본은 [용어 구분 §3.1](https://cho-fam.web.app/ans/vocabulary)이고 **ethos가 그것을 구현한다.**
+**성리학 어휘는 화면의 말이다.** 매핑 정본은 [용어 구분 §3.1](https://cho-fam.com/ans/vocabulary)이고 **ethos가 그것을 구현한다.**
 
 | | |
 |---|---|
@@ -430,7 +430,7 @@ society에 **적립 연산이 없다**(`credit_entry.kind`가 `consume`·`refund
 
 > **주관자:** *"canon을 분리하고 ethos의 용어에 영향을 주지 않도록 함."*
 
-**E-12가 구현하라던 성리학 화면 어휘(格物·誠意·修身)가 철회됐다.** canon이 병렬 렌즈로 서는 구조에서 **엔진의 화면이 한 전통의 언어를 입으면 그 전통이 선택지이자 인터페이스가 된다** — [용어 구분 §3.1](https://cho-fam.web.app/ans/vocabulary) `V-5`.
+**E-12가 구현하라던 성리학 화면 어휘(格物·誠意·修身)가 철회됐다.** canon이 병렬 렌즈로 서는 구조에서 **엔진의 화면이 한 전통의 언어를 입으면 그 전통이 선택지이자 인터페이스가 된다** — [용어 구분 §3.1](https://cho-fam.com/ans/vocabulary) `V-5`.
 
 **아직 아무것도 구현하지 않았다면 할 일이 줄었고, 시작했다면 걷어낸다.** `StageId`는 애초에 대상이 아니었으므로 코드 영향은 0이어야 한다.
 
