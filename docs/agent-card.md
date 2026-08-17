@@ -1,6 +1,6 @@
 # Agent Card 규격 적용 — ethos
 
-> 규격은 **chofam이 Phase 0에 낸다.** **규격은 git이 아니라 chofam이 서빙한다** — [ANS 규격](https://cho-fam.web.app/ans/spec) · [Agent Card 규격](https://cho-fam.web.app/ans/card-spec) · [규범적 어휘](https://cho-fam.web.app/ans/v1). 각 페이지에서 Markdown으로 내려받는다 (`/ans/ans-spec.md` · `/ans/agent-card-spec.md`). 이 문서는 **ethos에 적용되는 부분만** 적는다.
+> 규격은 **chofam이 Phase 0에 낸다.** **규격은 git이 아니라 chofam이 서빙한다** — [ANS 규격](https://cho-fam.com/ans/spec) · [Agent Card 규격](https://cho-fam.com/ans/card-spec) · [규범적 어휘](https://cho-fam.com/ans/v1). 각 페이지에서 Markdown으로 내려받는다 (`/ans/ans-spec.md` · `/ans/agent-card-spec.md`). 이 문서는 **ethos에 적용되는 부분만** 적는다.
 > **기준일:** 2026-08-05
 > **대상 작업:** [업무지시서](work-order.md) **E-4** — Agent Card + A2A 엔드포인트
 
@@ -45,7 +45,7 @@
 ```json
 "capabilities": {
   "extensions": [
-    { "uri": "https://cho-fam.web.app/ans/v1", "required": false,
+    { "uri": "https://cho-fam.com/ans/v1", "required": false,
       "params": { "name": "ethos.decision.v1" } }
   ]
 }
@@ -83,7 +83,7 @@ well-known URI는 오리진 기준으로 정의되므로(RFC 8615) **A2A endpoin
   "provider": { "organization": "CHOFAM", "url": "https://cho-fam.com" },
   "capabilities": {
     "extensions": [
-      { "uri": "https://cho-fam.web.app/ans/v1", "required": false,
+      { "uri": "https://cho-fam.com/ans/v1", "required": false,
         "params": { "name": "ethos.decision.v1" } }
     ]
   },
@@ -109,7 +109,7 @@ well-known URI는 오리진 기준으로 정의되므로(RFC 8615) **A2A endpoin
 ## 3. 자가 점검
 
 ```bash
-curl -sO https://cho-fam.web.app/ans/verify-agent-card.sh
+curl -sO https://cho-fam.com/ans/verify-agent-card.sh
 chmod +x verify-agent-card.sh
 ./verify-agent-card.sh https://ethos.internal ethos.decision.v1
 ```
@@ -146,7 +146,7 @@ chmod +x verify-agent-card.sh
 | A2A endpoint | 카드의 `url` |
 | 자가 점검 결과 | 통과 화면 |
 
-**`apply`를 부르지 않는다.** ANS 등재는 chofam이 한다 — [공개 등록 절차](https://cho-fam.web.app/ans/)는 외부 등록자를 위한 것이다.
+**`apply`를 부르지 않는다.** ANS 등재는 chofam이 한다 — [공개 등록 절차](https://cho-fam.com/ans/)는 외부 등록자를 위한 것이다.
 
 **1차에는 society가 배포 설정의 고정 목록으로 endpoint를 안다** — ANS는 GCP에 있고 1차는 자체 서버다. 그래도 **카드의 `url`은 정확히 유지한다**. 부정확하면 프로브가 `endpoint_unreachable`을 붙인다.
 
@@ -187,7 +187,7 @@ chmod +x verify-agent-card.sh
 
 ## 7. 규격 v1.6 — 태그 한 줄. 단가는 카드에 싣지 않는다
 
-> **[Agent Card 규격](https://cho-fam.web.app/ans/card-spec)이 요구 하나를 세웠다** — **대상 선언**(`R10`). 없으면 등재 심사에서 떨어지고, chofam 발급 검사기가 기계로 확인한다.
+> **[Agent Card 규격](https://cho-fam.com/ans/card-spec)이 요구 하나를 세웠다** — **대상 선언**(`R10`). 없으면 등재 심사에서 떨어지고, chofam 발급 검사기가 기계로 확인한다.
 > **구조는 바뀌지 않는다.** 표준이 이미 가진 자리에 태그 한 줄을 얹는다.
 >
 > **고용료 호가는 지금 싣지 않는다.** v1.4가 `R11`로 **요구**했고 그것이 틀렸다 — v1.5가 검사를 조건부로 내렸고, **v1.6이 주관자 회신 *"단가는 비용에서 시작하고 가격 협상을 거쳐 계약으로 확정된다"*를 반영해 정리했다. **아래 §7.2가 경위다.**
@@ -240,7 +240,7 @@ chmod +x verify-agent-card.sh
 ### 7.3 확인
 
 ```bash
-curl -sO https://cho-fam.web.app/ans/verify-agent-card.sh
+curl -sO https://cho-fam.com/ans/verify-agent-card.sh
 chmod +x verify-agent-card.sh
 ./verify-agent-card.sh https://<오리진> ethos.decision.v1
 ```

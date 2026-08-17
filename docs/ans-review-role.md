@@ -84,7 +84,7 @@ A2A가 아니어야 하므로(B2) 셋이 남고 결정은 ethos 재량이다.
 | # | | 상태 |
 |---|---|---|
 | 1 | 질문 경로가 서고 **호출자가 chofam ANS 하나로 제한됨**(B2) | **충족** — 관리자 UI라 외부 호출자가 없다. admin 권한 없으면 404 |
-| 2 | **카드에 인터뷰 skill이 없음을 확인**(B2) — [`/ans/verify-agent-card.sh`](https://cho-fam.web.app/ans/verify-agent-card.sh)로 함께 확인된다 | **충족** — 카드 템플릿(agent-card.md §2)에 `decision-session` 하나뿐 |
+| 2 | **카드에 인터뷰 skill이 없음을 확인**(B2) — [`/ans/verify-agent-card.sh`](https://cho-fam.com/ans/verify-agent-card.sh)로 함께 확인된다 | **충족** — 카드 템플릿(agent-card.md §2)에 `decision-session` 하나뿐 |
 | 3 | 인터뷰 1건이 완결되고 **질문과 답이 기록됨** | **미완** — 실제 인터뷰 대상이 필요하다 |
 | 4 | **물은 항목만 기록에 남음** — 묻지 않은 것이 범위에 들어가면 검증에서 걸림 | **충족** — 빈 답은 거부하고, 뺀 항목은 범위에서 사라진다 (테스트로 고정) |
 | 5 | **산출물에 합격·불합격이 없음**(B1) | **충족** — 스키마·응답·화면 어디에도 자리가 없다 (테스트로 고정) |

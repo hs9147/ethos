@@ -19,7 +19,7 @@ import { Public } from '../auth/auth.guard.js';
 export const ANS_NAME = 'ethos.decision.v1';
 
 /** 규범적 어휘. 고정값이고 그 주소가 실제로 어휘를 서빙한다. */
-const ANS_VOCAB = 'https://cho-fam.web.app/ans/v1';
+const ANS_VOCAB = 'https://cho-fam.com/ans/v1';
 
 export interface AgentCard {
   protocolVersion: string;
