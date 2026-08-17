@@ -17,7 +17,6 @@
 import { useState } from 'react';
 import { api, ApiError, type Issued } from './api.js';
 import { messageFor } from './App.js';
-import { screenName } from './vocabulary.js';
 
 const MODES = {
   quick: { label: '빠른 성찰', cost: 1, hint: '3~5개 질문 · 일상적이고 되돌릴 수 있는 결정' },
@@ -198,13 +197,6 @@ export function Decide({ onBalanceChange }: { onBalanceChange: (balance: number)
 
       {current?.kind === 'question' ? (
         <>
-          {/* 계약값(`framing`·`values`)이 아니라 화면 이름을 보여 준다 (E-12 `V-2`).
-              이름이 없는 단계에서는 아무것도 보여 주지 않는다 — 지어내지 않는다. */}
-          {screenName(current.stage, current.questionType) ? (
-            <p className="meta" data-testid="stage-name">
-              단계 · {screenName(current.stage, current.questionType)}
-            </p>
-          ) : null}
           <p className="question" data-testid="current-question">
             {current.text}
           </p>
