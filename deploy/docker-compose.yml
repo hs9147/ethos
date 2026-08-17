@@ -45,6 +45,10 @@ services:
       ETHOS_LLM: ${ETHOS_LLM}
       VERTEX_PROJECT_ID: ${VERTEX_PROJECT_ID}
       VERTEX_REGION: ${VERTEX_REGION}
+      # ETHOS_LLM=vertex일 때 필수(llm.module.ts required()) — 없으면 기동이 아니라
+      # 첫 질문 생성 시도에서 죽는다. 값은 runbook/environments.md 기준.
+      VERTEX_MODEL_LARGE: ${VERTEX_MODEL_LARGE}
+      VERTEX_MODEL_SMALL: ${VERTEX_MODEL_SMALL}
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/gcp-sa.json
     volumes:
       # 서비스 계정 키. 읽기 전용으로만 넣는다.
