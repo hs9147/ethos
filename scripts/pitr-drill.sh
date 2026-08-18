@@ -27,7 +27,27 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BASE=/var/lib/postgresql/drill
-PGBIN=/usr/lib/postgresql/18/bin
+# 확정판은 **PostgreSQL 18**이다(주관자 확정 `PG-1`). 판을 고정하면 18이 없는
+# 기계에서 드릴이 **실패하는 것이 아니라 시작되지 않는다** — terra가 같은 자리에서
+# 먼저 걸렸다. 없으면 설치된 것 중 가장 높은 판으로 돌되 **무엇으로 돌았는지 찍는다.**
+# PITR은 base backup과 WAL이 같은 메이저 판이어야 하므로, 어느 판에서 통과했는지가
+# 결과만 보고는 알 수 없는 것이 특히 나쁘다.
+PG_WANT=${PG_WANT:-18}
+if [ -z "${PGBIN:-}" ]; then
+  if [ -d "/usr/lib/postgresql/$PG_WANT/bin" ]; then
+    PGBIN=/usr/lib/postgresql/$PG_WANT/bin
+  else
+    PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)
+  fi
+fi
+if [ -z "$PGBIN" ] || [ ! -x "$PGBIN/initdb" ]; then
+  echo "PostgreSQL 실행 파일을 찾지 못했다: ${PGBIN:-/usr/lib/postgresql/$PG_WANT/bin}" >&2
+  exit 1
+fi
+if [ "$PGBIN" != "/usr/lib/postgresql/$PG_WANT/bin" ]; then
+  echo "경고: PostgreSQL $PG_WANT가 없어 $PGBIN 으로 돈다." >&2
+  echo "      이 결과는 $PG_WANT 에서의 PITR 통과를 증명하지 않는다(INFRA-3)." >&2
+fi
 PORT_PRIMARY=55901
 PORT_RESTORED=55902
 SECRET='복구되어야 하는 결정문이다'
