@@ -33,7 +33,18 @@ export interface LlmResponse {
   latencyMs: number;
 }
 
+/**
+ * 어느 제공자를 거치는가 (`E-16`).
+ *
+ * **`modelId`로는 답할 수 없다.** 모델 이름은 제공자가 바꾸고, 같은 이름이 여러
+ * 곳에서 서빙되기도 한다. `X-5`(무학습 허용 목록)가 검사할 것은 **모델이 아니라
+ * 제공자**이므로 필드로 둔다 — 문자열을 파싱하는 검사는 어댑터를 갈아 끼울 때마다
+ * 깨지고, 인터페이스 뒤에 둔 이유가 그것이었다.
+ */
+export type LlmProvider = 'mock' | 'vertex';
+
 export interface LlmClient {
+  readonly provider: LlmProvider;
   readonly modelId: string;
   complete(request: LlmRequest): Promise<LlmResponse>;
 }
@@ -46,6 +57,7 @@ export interface LlmClient {
  * **이 클라이언트는 언어 모델이 아니다.** 표현의 다양성이나 맥락 적응은 없다.
  */
 export class MockLlmClient implements LlmClient {
+  readonly provider = 'mock' as const;
   readonly modelId: string;
   /** 호출 기록. 프롬프트 구성과 라우팅을 테스트에서 들여다보기 위한 것. */
   readonly calls: LlmRequest[] = [];
@@ -69,6 +81,7 @@ export class MockLlmClient implements LlmClient {
 
 /** 장애 주입용. 폴백 경로를 테스트한다. */
 export class FailingLlmClient implements LlmClient {
+  readonly provider = 'mock' as const;
   readonly modelId = 'failing';
 
   async complete(): Promise<LlmResponse> {

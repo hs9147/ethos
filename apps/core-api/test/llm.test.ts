@@ -6,8 +6,12 @@ import { describe, expect, it } from 'vitest';
 import {
   FailingLlmClient,
   MockLlmClient,
+  type LlmClient,
+  type LlmProvider,
   type LlmRequest,
+  type LlmResponse,
 } from '../src/llm/llm.client.js';
+import { DisallowedProviderError, NO_TRAIN_PROVIDERS } from '../src/llm/no-train.js';
 import { VertexLlmClient } from '../src/llm/vertex.client.js';
 import { ModelRouter, ROUTES } from '../src/llm/model-router.js';
 import { LlmQuestionGenerator } from '../src/llm/llm-question.generator.js';
@@ -66,6 +70,52 @@ describe('모델 라우팅', () => {
     expect(totals.large.calls).toBe(1);
     expect(totals.small.calls).toBe(2);
     expect(totals.small.inputTokens).toBeGreaterThan(0);
+  });
+});
+
+// `X-5` — 무학습 정책이 오래 주석 한 줄이었다. 주석은 아무것도 막지 못한다.
+describe('무학습 허용 목록 (X-5)', () => {
+  /** 목록에 없는 제공자. 타입을 뚫고 들어오는 어댑터가 정확히 이 모양이다. */
+  class UnlistedClient implements LlmClient {
+    readonly provider = 'someone-else' as unknown as LlmProvider;
+    readonly modelId = 'unlisted-1';
+    async complete(): Promise<LlmResponse> {
+      throw new Error('닿으면 안 된다');
+    }
+  }
+
+  it('목록에 없는 제공자는 라우터를 만들지 못한다 — 호출 이전에 막힌다', () => {
+    const unlisted = new UnlistedClient();
+
+    expect(() => new ModelRouter({ small: unlisted, large: new MockLlmClient() })).toThrow(
+      DisallowedProviderError,
+    );
+    expect(() => new ModelRouter({ small: new MockLlmClient(), large: unlisted })).toThrow(
+      DisallowedProviderError,
+    );
+  });
+
+  it('막힌 사유가 무엇을 고쳐야 하는지 말한다', () => {
+    try {
+      new ModelRouter({ small: new UnlistedClient(), large: new MockLlmClient() });
+      expect.unreachable('던져야 한다');
+    } catch (error) {
+      expect(error).toBeInstanceOf(DisallowedProviderError);
+      expect((error as Error).message).toContain('someone-else');
+      expect((error as Error).message).toContain('no-train.ts');
+    }
+  });
+
+  it('허용 목록의 항목마다 근거가 있다 — 이름만 있는 줄을 만들지 않는다', () => {
+    expect(NO_TRAIN_PROVIDERS.size).toBeGreaterThan(0);
+    for (const [provider, basis] of NO_TRAIN_PROVIDERS) {
+      expect(basis.length, `${provider}에 근거가 없다`).toBeGreaterThan(20);
+    }
+  });
+
+  it('지금 배선된 제공자 둘은 통과한다', () => {
+    expect(() => new ModelRouter({ small: new MockLlmClient(), large: new MockLlmClient() })).not.toThrow();
+    expect(NO_TRAIN_PROVIDERS.has('vertex')).toBe(true);
   });
 });
 
