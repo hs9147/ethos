@@ -146,4 +146,6 @@ fi
 echo "✓ 다른 감싼 키로는 통과하지 않는다 (판정이 KMS를 실제로 거친다)"
 
 echo ""
-echo "리허설 통과. 이 결과를 docs/runbook/releases.md에 날짜와 함께 기록한다."
+# `releases.md`는 배포 기록이다 — 환경·리비전·마이그레이션 열을 가진 표라
+# 리허설 결과가 들어갈 자리가 없다. 실증 이력의 정본은 `backup.md` 하나다.
+echo "리허설 통과. 이 결과를 docs/runbook/backup.md의 '실증 이력'에 날짜와 함께 기록한다."
