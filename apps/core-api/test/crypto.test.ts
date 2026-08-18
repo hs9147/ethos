@@ -6,9 +6,10 @@
  * 저장소를 만질 수 있는 사람이 내용을 조용히 바꿀 수 있다.
  */
 import { randomBytes } from 'node:crypto';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { FieldCrypto, FieldDecryptionError } from '../src/crypto/field-crypto.js';
-import { LocalKeyProvider } from '../src/crypto/key-provider.js';
+import { dataKey, LocalKeyProvider } from '../src/crypto/key-provider.js';
+import { KmsKeyProvider } from '../src/crypto/kms.key-provider.js';
 import { DecisionService } from '../src/decisions/decision.service.js';
 import { MemoryService } from '../src/memory/memory.service.js';
 import { closeAll, core, createUser, crypto } from './helpers.js';
@@ -143,5 +144,118 @@ describe('저장된 바이트', () => {
       [userId],
     );
     expect(rows[0].email_enc.toString('utf8')).not.toContain('@example.com');
+  });
+});
+
+/**
+ * Cloud KMS 공급자 (`E-KMS`).
+ *
+ * **`INFRA-2` 배포가 실제로 여기서 멈췄다** — `LocalKeyProvider must not be used in
+ * production`. 감싸지 않은 키를 환경변수로 들고 다니지 않겠다는 것이 그 거부의 뜻이고,
+ * 그 자리를 채우는 것이 이 공급자다.
+ *
+ * KMS를 부르지 않고 확인한다. 여기서 볼 것은 **감싼 키를 어떻게 보내고 무엇을 받으면
+ * 멈추는가**이지 구글이 복호를 하는가가 아니다.
+ */
+describe('KMS 데이터 키 공급자', () => {
+  const KEY_NAME = 'projects/cho-fam/locations/asia-northeast3/keyRings/ethos/cryptoKeys/field';
+
+  const provider = (impl: typeof fetch, wrappedKey = 'd3JhcHBlZA==') =>
+    new KmsKeyProvider({
+      keyName: KEY_NAME,
+      wrappedKey,
+      tokenProvider: async () => 'test-token',
+      fetchImpl: impl,
+    });
+
+  const respond = (body: unknown, status = 200): typeof fetch =>
+    (async () =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      })) as unknown as typeof fetch;
+
+  it('감싼 키를 보내고 32바이트를 받는다', async () => {
+    const material = randomBytes(32);
+    let seen: { url: string; body: string; auth: string } | undefined;
+    const spy = (async (url: string, init: RequestInit) => {
+      seen = {
+        url,
+        body: String(init.body),
+        auth: String((init.headers as Record<string, string>).authorization),
+      };
+      return new Response(JSON.stringify({ plaintext: material.toString('base64') }));
+    }) as unknown as typeof fetch;
+
+    const key = await provider(spy).dataKey();
+
+    expect(key.equals(material)).toBe(true);
+    expect(seen?.url).toBe(`https://cloudkms.googleapis.com/v1/${KEY_NAME}:decrypt`);
+    // **감싼 키가 그대로 실려 나간다.** 평문이 요청에 실리면 그것이 곧 유출이다.
+    expect(JSON.parse(seen!.body)).toEqual({ ciphertext: 'd3JhcHBlZA==' });
+    expect(seen?.auth).toBe('Bearer test-token');
+  });
+
+  /**
+   * **길이가 다르면 감싼 것이 데이터 키가 아니다.** 여기서 멈추지 않으면 그 값으로
+   * 암호화가 시작되고, 다음 기동에서 옛 행이 전부 복호 불가가 된다.
+   */
+  it('32바이트가 아니면 기동을 멈춘다', async () => {
+    await expect(
+      provider(respond({ plaintext: randomBytes(16).toString('base64') })).dataKey(),
+    ).rejects.toThrow(/32바이트가 아니다/);
+  });
+
+  it('KMS가 거부하면 그대로 실패한다 — 대체 키로 내려가지 않는다', async () => {
+    await expect(provider(respond({ error: 'PERMISSION_DENIED' }, 403)).dataKey()).rejects.toThrow(
+      /KMS decrypt 실패 \(403\)/,
+    );
+  });
+
+  /** 틀린 이름은 권한 오류로 나타나 진단이 엉뚱한 데로 간다. 모양을 먼저 본다. */
+  it('전체 리소스 이름이 아니면 만들어지지 않는다', () => {
+    expect(
+      () =>
+        new KmsKeyProvider({
+          keyName: 'ethos-field-key',
+          wrappedKey: 'd3JhcHBlZA==',
+          tokenProvider: async () => 't',
+        }),
+    ).toThrow(/전체 이름/);
+  });
+});
+
+/**
+ * 배선 — **어느 공급자가 서는가**.
+ *
+ * 부르는 자리가 셋(API·배치·시드)이라 한 곳에 모았다. 하나만 옛 공급자를 들고 있으면
+ * **그 프로세스만 다른 키로 돌아** 서로가 쓴 행을 읽지 못한다.
+ */
+describe('공급자 선택', () => {
+  const env = { ...process.env };
+  afterEach(() => {
+    process.env = { ...env };
+  });
+
+  it('KMS_KEY_NAME이 없으면 개발용 공급자다', async () => {
+    delete process.env.KMS_KEY_NAME;
+    process.env.FIELD_ENCRYPTION_KEY = randomBytes(32).toString('base64');
+
+    expect(await dataKey()).toHaveLength(32);
+  });
+
+  it('KMS_KEY_NAME만 있고 감싼 키가 없으면 기동하지 않는다', async () => {
+    process.env.KMS_KEY_NAME = 'projects/p/locations/l/keyRings/r/cryptoKeys/k';
+    delete process.env.FIELD_KEY_WRAPPED;
+
+    await expect(dataKey()).rejects.toThrow(/FIELD_KEY_WRAPPED/);
+  });
+
+  /** 운영에서 KMS를 빠뜨리면 조용히 평문 키로 도는 대신 멈춘다. */
+  it('production에서 KMS_KEY_NAME이 없으면 거부한다', async () => {
+    process.env.NODE_ENV = 'production';
+    delete process.env.KMS_KEY_NAME;
+
+    await expect(dataKey()).rejects.toThrow(/production/);
   });
 });

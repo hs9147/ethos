@@ -17,7 +17,7 @@ import { CommunityDb, CoreDb } from '../db/db.service.js';
 loadEnvFile();
 import { AuthService } from '../auth/auth.service.js';
 import { FieldCrypto } from '../crypto/field-crypto.js';
-import { LocalKeyProvider } from '../crypto/key-provider.js';
+import { dataKey } from '../crypto/key-provider.js';
 import { DevIdentityProvider } from '../auth/identity-provider.js';
 
 /** 하루에 하나이므로 날짜가 겹치면 건너뛴다. */
@@ -63,7 +63,7 @@ async function main(): Promise<void> {
     console.log(`오늘의 질문 ${published}건 발행 (이미 있으면 건너뜀)`);
 
     // 계정을 만들고 크레딧을 넣는다. 결제를 거치지 않았음을 원장 사유에 남긴다.
-    const auth = new AuthService(core, new FieldCrypto(await new LocalKeyProvider().dataKey()));
+    const auth = new AuthService(core, new FieldCrypto(await dataKey()));
     const userId = await auth.provision('dev', `dev:${email}`, email);
 
     const { rows: orders } = await core.query<{ id: string }>(

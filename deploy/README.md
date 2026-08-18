@@ -38,15 +38,33 @@ docker compose -f deploy/docker-compose.yml exec api pnpm db:migrate
 
 | 변수 | 없으면 |
 |---|---|
-| `FIELD_ENCRYPTION_KEY` | **기동 거부.** 개발용 키 파생은 production에서 막혀 있다 |
+| `KMS_KEY_NAME`·`FIELD_KEY_WRAPPED` | **기동 거부.** 개발용 공급자는 production에서 생성 자체가 막혀 있다 |
 | `REDIS_URL` | **기동 거부.** 인메모리 폴백은 다중 인스턴스에서 무너진다 |
 | `SMTP_URL` | **기동 거부.** 로그만 남는 알림은 사용자에게 닿지 않는다 |
 | `LEGAL_HOLD_SECRET`·`EMAIL_HASH_SECRET` | 결제 보존·이메일 조회 경로가 동작하지 않는다 |
 | `ETHOS_LLM=mock` | **기동 거부.** 목업 문장을 운영에 내보내지 않는다 |
 
-`FIELD_ENCRYPTION_KEY`는 **백업과 물리적으로 다른 기계에 따로 보관한다**(생태계 K1).
-이 키가 없으면 DB를 복구해도 결정 제목·대화 원문·기억 요약·이메일이 전부 해독 불가다 —
-복구가 "성공"하면서 아무것도 돌아오지 않는다(K2).
+### 필드 암호화 키 — 봉투 암호화 (E-KMS)
+
+```bash
+KMS_KEY_NAME=projects/…/cryptoKeys/… pnpm --filter @ethos/core-api kms-wrap
+```
+
+찍히는 `FIELD_KEY_WRAPPED`를 `.env.deploy`에 넣는다. **감싼 값은 비밀이 아니다** —
+푸는 권한이 비밀이다. 그래서 파일 마운트로 충분하고, 감싸지 않은 키를 환경변수로
+들고 다니던 것과 갈리는 지점이 여기다(생태계 K3의 1차 방식과 충돌하지 않는다).
+
+**컨테이너에 ADC가 닿아야 한다** — 서비스 계정 키 파일이든 워크로드 아이덴티티든
+`GoogleAuth`가 찾는 규칙은 같다. 조직 정책이 키 발급을 막으면 개발자 ADC 마운트
+경로(`docker-compose.override.yml`)를 쓴다. 필요한 권한은 **`roles/cloudkms.cryptoKeyDecrypter`
+하나**이고, 감싸는 것은 배포자가 한 번만 하므로 운영 계정에 `Encrypter`는 주지 않는다.
+
+**KMS의 키를 잃거나 지우면 데이터도 잃는다**(생태계 K1). 감싼 값만 백업해도 소용없다 —
+DB를 되살려도 결정 제목·대화 원문·기억 요약·이메일이 전부 해독 불가 바이트다.
+복구가 "성공"하면서 아무것도 돌아오지 않는다(K2). **키 링에 파기 보호를 건다.**
+
+**키는 기동 때 한 번 푼다.** KMS가 잠깐 죽어도 돌고 있는 서비스는 멈추지 않는다 —
+대신 그동안 재시작이 실패한다. 그것이 맞는 방향이다.
 
 ## 메모리 배분 — 왜 이 값인가
 

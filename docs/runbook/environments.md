@@ -21,8 +21,10 @@
 | `VERTEX_MODEL_SMALL` | 분류·요약 모델 | 필수. 라우터의 small 티어. 현재 `gemini-3.1-flash-lite` |
 | `GOOGLE_APPLICATION_CREDENTIALS` | 서비스 계정 키 경로 | ADC가 파일에서 오는 경우에만. 워크로드 아이덴티티를 쓰면 불필요 |
 | `EMAIL_HASH_SECRET` | 이메일 조회용 해시의 서버 비밀 | 바꾸면 기존 해시로 조회할 수 없다 |
-| `KMS_KEY_ID` | 테넌트 데이터 키 식별자 | 미설정 시 로컬 개발용 값 |
-| `FIELD_ENCRYPTION_KEY` | 필드 암호화 데이터 키 (base64 32바이트) | 미설정 시 개발용 고정 키로 파생된다. **키를 잃으면 `_enc` 컬럼을 복구할 수 없다** (ADR-0012) |
+| `KMS_KEY_ID` | `tenants.kms_key_id`에 남기는 식별자 | **아직 키를 고르지 않는다.** 테넌트별 키가 필요해질 때를 위한 자리다(ADR-0012). 미설정 시 `local-dev-key` |
+| `KMS_KEY_NAME` | 감싸는 키의 전체 리소스 이름 | 있으면 봉투 암호화로 간다(`E-KMS`). **production에서는 필수** — 없으면 개발용 공급자가 생성을 거부해 기동이 멈춘다 |
+| `FIELD_KEY_WRAPPED` | KMS가 감싼 데이터 키 | `pnpm --filter @ethos/core-api kms-wrap`이 만든다. **비밀이 아니다** — 푸는 권한이 비밀이다 |
+| `FIELD_ENCRYPTION_KEY` | 필드 암호화 데이터 키 (base64 32바이트) | **개발용이다.** 미설정 시 고정 키로 파생된다. **키를 잃으면 `_enc` 컬럼을 복구할 수 없다** (ADR-0012) |
 | `REDIS_URL` | 비기억 버퍼·속도 제한 카운터 | 없으면 인메모리로 떨어진다. **production에서는 필수** (ADR-0013) |
 | `SMTP_URL` | 알림 발송 서버 (`smtps://user:pass@host:465`) | 없으면 로그만 남긴다. **production에서는 필수** (ADR-0014) |
 | `MAIL_FROM` | 발신자 | 기본 `Ethos <no-reply@ethos.local>` |

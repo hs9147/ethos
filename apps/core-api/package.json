@@ -12,7 +12,8 @@
     "build": "tsc --noEmit",
     "test": "vitest run",
     "seed": "tsx src/batch/seed.ts",
-    "rehearsal-issuer": "tsx scripts/rehearsal-issuer.ts"
+    "rehearsal-issuer": "tsx scripts/rehearsal-issuer.ts",
+    "kms-wrap": "tsx scripts/kms-wrap.ts"
   },
   "dependencies": {
     "@ethos/db": "workspace:*",
