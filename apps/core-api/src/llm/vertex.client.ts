@@ -36,6 +36,7 @@ interface GenerateContentResponse {
 }
 
 export class VertexLlmClient implements LlmClient {
+  readonly provider = 'vertex' as const;
   readonly modelId: string;
   private readonly endpoint: string;
   private readonly token: () => Promise<string>;

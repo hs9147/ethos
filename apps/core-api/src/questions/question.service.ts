@@ -21,6 +21,8 @@ export interface GenerationRequest {
 }
 
 export interface QuestionGenerator {
+  /** 어느 제공자를 거치는가 (`E-16`). `model_route`가 이것으로 기록된다. */
+  readonly provider: string;
   readonly modelId: string;
   generate(request: GenerationRequest): Promise<string>;
 }
@@ -33,6 +35,14 @@ export interface IssuedQuestion {
   /** "왜 이 질문인가" 패널에 그대로 쓰인다. */
   reason: string;
   policyRule: string;
+  /**
+   * 이 문장이 어디를 거쳐 나왔나 (`E-15`).
+   *
+   * **`modelId`만으로는 부족하다** — 같은 모델 이름이 여러 제공자에서 서빙되고,
+   * `model_route`가 답해야 할 물음 중 하나가 ***"이 세션의 입력이 어느 제공자에
+   * 닿았나"***(`X-5` 감사)이기 때문이다.
+   */
+  provider: string;
   modelId: string;
   /** 생성 실패로 폴백을 썼는지. 품질 지표로 집계한다. */
   usedFallback: boolean;
@@ -107,6 +117,9 @@ export class QuestionService {
         text,
         reason: REASONS[directive.questionType],
         policyRule: directive.policyRule,
+        // 제공자는 호출 내내 하나다 — `phrase`의 네 갈래마다 실어 나르지 않는다.
+        // 생성기가 아예 없으면 문장이 밖으로 나간 적이 없다는 뜻이라 `none`이다.
+        provider: generator?.provider ?? 'none',
         modelId,
         usedFallback,
         violations,

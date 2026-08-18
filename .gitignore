@@ -10,6 +10,8 @@ coverage/
 # 배포 비밀. 서비스 계정 키가 여기 들어간다.
 deploy/secrets/
 deploy/docker-compose.override.yml
+# 백업 복구 리허설 산출물 — 암호화된 실 필드 데이터가 담긴다.
+deploy/backup/
 apps/web/dist/
 apps/web/test-results/
 apps/web/playwright-report/

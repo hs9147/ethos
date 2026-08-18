@@ -197,7 +197,7 @@ describe('생성기 연동과 폴백', () => {
   const service = new QuestionService();
 
   function generatorOf(reply: (r: GenerationRequest) => string | Promise<string>): QuestionGenerator {
-    return { modelId: 'test-model', generate: async (r) => reply(r) };
+    return { provider: 'test', modelId: 'test-model', generate: async (r) => reply(r) };
   }
 
   it('생성기가 없으면 검수된 폴백 질문을 쓴다', async () => {

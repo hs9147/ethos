@@ -18,6 +18,10 @@ export class LlmQuestionGenerator implements QuestionGenerator {
     private readonly askedProvider: () => readonly string[] = () => [],
   ) {}
 
+  get provider(): string {
+    return this.router.clientFor('question_generation').provider;
+  }
+
   get modelId(): string {
     return this.router.clientFor('question_generation').modelId;
   }
