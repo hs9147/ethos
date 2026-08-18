@@ -6,20 +6,31 @@
  * 전부 해독 불가 바이트인 상태로 "성공"한다. 생태계 K2가 요구하는 것은
  * **복호화된 평문이 나오는 것**이다.
  *
- *   tsx apps/core-api/scripts/pitr-verify.ts <복구된_클러스터_URL> <기대하는_평문>
+ * `E-KMS` 이후로는 KMS 경로로 판정한다 — `KMS_KEY_NAME`·`FIELD_KEY_WRAPPED`가
+ * 감싼 것이 실제로 열리는지가 G-1이 확인하는 것이다.
+ *
+ *   KMS_KEY_NAME=… FIELD_KEY_WRAPPED=… \
+ *     tsx apps/core-api/scripts/pitr-verify.ts <복구된_클러스터_URL> <기대하는_평문>
  *
  * 종료 코드가 판정이다 — 0이면 통과, 1이면 실패. 리허설 스크립트가 이 값을 본다.
  */
 import { Client } from 'pg';
 import { loadEnvFile } from '@ethos/db';
 import { FieldCrypto } from '../src/crypto/field-crypto.js';
-import { LocalKeyProvider } from '../src/crypto/key-provider.js';
+import { KmsKeyProvider } from '../src/crypto/kms.key-provider.js';
 
 loadEnvFile();
 
 const [url, expected] = process.argv.slice(2);
 if (!url || !expected) {
   console.error('usage: tsx apps/core-api/scripts/pitr-verify.ts <database-url> <expected-plaintext>');
+  process.exit(1);
+}
+
+const keyName = process.env.KMS_KEY_NAME;
+const wrappedKey = process.env.FIELD_KEY_WRAPPED;
+if (!keyName || !wrappedKey) {
+  console.error('KMS_KEY_NAME과 FIELD_KEY_WRAPPED가 필요하다');
   process.exit(1);
 }
 
@@ -43,7 +54,7 @@ try {
   }
 
   // 키가 함께 복구되었는가. 여기서 걸리면 DB만 되살아난 것이다.
-  const crypto = new FieldCrypto(await new LocalKeyProvider().dataKey());
+  const crypto = new FieldCrypto(await new KmsKeyProvider({ keyName, wrappedKey }).dataKey());
   let decrypted: string;
   try {
     decrypted = crypto.decrypt(rows[0].secret_enc);

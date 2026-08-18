@@ -18,12 +18,19 @@
 # 두 클러스터의 목표 시각을 고르는 문제라 리허설이 아니라 절차의 몫이다 —
 # docs/runbook/backup.md "두 DB를 함께 되돌린다"를 본다.
 #
-#   ./scripts/pitr-drill.sh
+# `E-KMS` 이후로는 데이터 키가 로컬이 아니라 Cloud KMS에 있다(G-1) — 그래서
+# `KMS_KEY_NAME`·`FIELD_KEY_WRAPPED`·ADC가 필요하다. 판정이 "키를 실제로 검사하는가"도
+# KMS 접근 여부로 시험한다(§ 아래).
+#
+#   KMS_KEY_NAME=projects/…/cryptoKeys/… FIELD_KEY_WRAPPED=… ./scripts/pitr-drill.sh
 #
 # 실제 백업본이 아니라 **격리된 클러스터를 새로 만들어** 돌린다. 개발 DB를 건드리지
 # 않으며, 확인하는 것은 절차와 도구 배선이지 특정 백업본의 건강이 아니다.
 
 set -euo pipefail
+
+: "${KMS_KEY_NAME:?KMS_KEY_NAME이 필요하다 — G-1은 로컬 키가 아니라 KMS 경로를 검증한다}"
+: "${FIELD_KEY_WRAPPED:?FIELD_KEY_WRAPPED가 필요하다}"
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BASE=/var/lib/postgresql/drill
@@ -126,15 +133,17 @@ echo "── 판정 ────────────────────
 (cd "$REPO" && pnpm --silent --filter @ethos/core-api exec tsx "$REPO/apps/core-api/scripts/pitr-verify.ts" "$RESTORED_URL" "$SECRET")
 
 # 판정이 진짜인지 확인한다. **항상 통과하는 검사는 아무것도 증명하지 않는다** —
-# 키를 바꾸면 반드시 실패해야 K2("복호화된 평문이 나온다")가 의미를 갖는다.
-OTHER_KEY="$(head -c 32 /dev/urandom | base64 -w0)"
-if (cd "$REPO" && FIELD_ENCRYPTION_KEY="$OTHER_KEY" \
+# 감싼 키가 다르면 반드시 실패해야 K2("복호화된 평문이 나온다")가 의미를 갖는다.
+# 감싼 값 하나를 깨서 쓴다 — 형태는 KMS 응답과 같은 base64이지만 그 KMS 키로
+# 감싼 것이 아니므로 decrypt 자체가 KMS에서 거절된다(G-1의 "KMS 없이는 안 나온다").
+BROKEN_WRAPPED="$(head -c 96 /dev/urandom | base64 -w0)"
+if (cd "$REPO" && FIELD_KEY_WRAPPED="$BROKEN_WRAPPED" \
       pnpm --silent --filter @ethos/core-api exec tsx \
       "$REPO/apps/core-api/scripts/pitr-verify.ts" "$RESTORED_URL" "$SECRET") >/dev/null 2>&1; then
-  echo "✗ 다른 키로도 통과했다 — 판정이 키를 검사하지 않는다. 이 리허설은 무효다"
+  echo "✗ 다른 감싼 키로도 통과했다 — 판정이 키를 검사하지 않는다. 이 리허설은 무효다"
   exit 1
 fi
-echo "✓ 다른 키로는 통과하지 않는다 (판정이 키를 실제로 검사한다)"
+echo "✓ 다른 감싼 키로는 통과하지 않는다 (판정이 KMS를 실제로 거친다)"
 
 echo ""
 echo "리허설 통과. 이 결과를 docs/runbook/releases.md에 날짜와 함께 기록한다."
