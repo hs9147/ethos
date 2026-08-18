@@ -281,3 +281,66 @@ describe('회고', () => {
     });
   });
 });
+
+/**
+ * `E-15` — `model_route`가 `{}`로 남아 있었다. 컬럼은 처음부터 있었고 읽거나 쓰는
+ * 코드가 하나도 없었다.
+ */
+describe('경로 기록 (E-15)', () => {
+  // 매번 **충분히 다른** 문장을 낸다. 번호만 바꾼 문장은 중복 검증에 걸려 폴백이
+  // 되고, 그러면 이 시험이 재는 것이 경로 기록이 아니라 중복 검증이 된다.
+  const texts = [
+    '지금 이 결정과 관련해 급히 도움이 필요한 상황이 있나요?',
+    '무엇을 언제까지 누가 결정해야 하는 문제인가요?',
+    '그 판단을 뒷받침하는 직접 확인된 사실은 무엇인가요?',
+  ];
+  let n = 0;
+  const generator = {
+    provider: 'test-provider',
+    modelId: 'test-model-1',
+    generate: async () => texts[n++ % texts.length]!,
+  };
+  const withGenerator = new SessionService(
+    core,
+    credits,
+    buffer,
+    new QuestionService(),
+    new MemoryService(core, crypto),
+    crypto,
+    undefined,
+    generator,
+  );
+
+  const routeOf = async (sessionId: string) =>
+    (
+      await core.query<{ model_route: Record<string, { issued: number; fallback: number }> }>(
+        'SELECT model_route FROM conversation_sessions WHERE id = $1',
+        [sessionId],
+      )
+    ).rows[0]!.model_route;
+
+  it('질문이 나갈 때마다 제공자/모델별로 누계가 쌓인다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '지점을 닫을지');
+    const { session_id } = await withGenerator.start(userId, decision.id, 'quick', `s-${randomUUID()}`);
+
+    await withGenerator.openingQuestion(session_id, userId);
+    const afterFirst = await routeOf(session_id);
+    expect(afterFirst).toEqual({ 'test-provider/test-model-1': { issued: 1, fallback: 0 } });
+
+    await withGenerator.answer(session_id, userId, '급한 위험은 없습니다.');
+    const afterSecond = await routeOf(session_id);
+    expect(afterSecond['test-provider/test-model-1']!.issued).toBe(2);
+  });
+
+  // 폴백이 나가도 입력은 이미 제공자에 닿았다. `X-5` 감사가 보는 축이 그것이다.
+  it('생성기가 없으면 none/fallback으로 남는다 — 빈 채로 두지 않는다', async () => {
+    const { userId, tenantId } = await fundedUser();
+    const decision = await decisions.create(userId, tenantId, '가격을 올릴지');
+    const { session_id } = await sessions.start(userId, decision.id, 'quick', `s-${randomUUID()}`);
+
+    await sessions.openingQuestion(session_id, userId);
+
+    expect(await routeOf(session_id)).toEqual({ 'none/fallback': { issued: 0, fallback: 1 } });
+  });
+});
