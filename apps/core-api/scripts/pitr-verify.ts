@@ -13,7 +13,7 @@
 import { Client } from 'pg';
 import { loadEnvFile } from '@ethos/db';
 import { FieldCrypto } from '../src/crypto/field-crypto.js';
-import { LocalKeyProvider } from '../src/crypto/key-provider.js';
+import { dataKey } from '../src/crypto/key-provider.js';
 
 loadEnvFile();
 
@@ -43,7 +43,8 @@ try {
   }
 
   // 키가 함께 복구되었는가. 여기서 걸리면 DB만 되살아난 것이다.
-  const crypto = new FieldCrypto(await new LocalKeyProvider().dataKey());
+  // 키를 고르는 자리는 앱과 같다 — `KMS_KEY_NAME`이 있으면 KMS에서 푼다(`G-1`).
+  const crypto = new FieldCrypto(await dataKey());
   let decrypted: string;
   try {
     decrypted = crypto.decrypt(rows[0].secret_enc);

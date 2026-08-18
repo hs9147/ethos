@@ -126,15 +126,43 @@ echo "── 판정 ────────────────────
 (cd "$REPO" && pnpm --silent --filter @ethos/core-api exec tsx "$REPO/apps/core-api/scripts/pitr-verify.ts" "$RESTORED_URL" "$SECRET")
 
 # 판정이 진짜인지 확인한다. **항상 통과하는 검사는 아무것도 증명하지 않는다** —
-# 키를 바꾸면 반드시 실패해야 K2("복호화된 평문이 나온다")가 의미를 갖는다.
-OTHER_KEY="$(head -c 32 /dev/urandom | base64 -w0)"
-if (cd "$REPO" && FIELD_ENCRYPTION_KEY="$OTHER_KEY" \
-      pnpm --silent --filter @ethos/core-api exec tsx \
-      "$REPO/apps/core-api/scripts/pitr-verify.ts" "$RESTORED_URL" "$SECRET") >/dev/null 2>&1; then
-  echo "✗ 다른 키로도 통과했다 — 판정이 키를 검사하지 않는다. 이 리허설은 무효다"
-  exit 1
-fi
-echo "✓ 다른 키로는 통과하지 않는다 (판정이 키를 실제로 검사한다)"
+# 키를 뗐을 때 반드시 실패해야 K2("복호화된 평문이 나오는 것")가 의미를 갖는다.
+#
+# **무엇을 떼는가가 축이다.** `KMS_KEY_NAME`이 있으면 리허설이 KMS 축으로 돌았으므로
+# **KMS 접근**을 뗀다(`G-1` ②). 없으면 로컬 키를 바꾼다 — 그때 증명되는 것은
+# "판정이 키를 본다"까지이고 **감싼 키가 실제로 감싸져 있다는 것은 아니다.**
+verify_fails_without() {  # 설명, 환경변수 지정...
+  local what="$1"; shift
+  if (cd "$REPO" && env "$@" pnpm --silent --filter @ethos/core-api exec tsx \
+        "$REPO/apps/core-api/scripts/pitr-verify.ts" "$RESTORED_URL" "$SECRET") >/dev/null 2>&1; then
+    echo "✗ $what 통과했다 — 이 리허설은 무효다"
+    exit 1
+  fi
+  echo "✓ $what 통과하지 않는다"
+}
 
-echo ""
-echo "리허설 통과. 이 결과를 docs/runbook/releases.md에 날짜와 함께 기록한다."
+if [ -n "${KMS_KEY_NAME:-}" ]; then
+  # ① KMS를 못 쓰면 평문이 나오지 않는다.
+  verify_fails_without "KMS 접근을 떼면" GOOGLE_APPLICATION_CREDENTIALS=/dev/null
+
+  # ② 감싼 값 자체는 키가 아니다. 이것이 통과하면 `FIELD_KEY_WRAPPED`에 든 것이
+  #    **감싸지 않은 평문 키**라는 뜻이고, 그러면 ①의 "평문이 나온다"는 KMS를
+  #    증명하지 않는다 — 고정 문자열에서 파생한 키로도 통과했을 것이다.
+  verify_fails_without "감싼 값을 그대로 키로 쓰면" \
+    KMS_KEY_NAME= FIELD_ENCRYPTION_KEY="${FIELD_KEY_WRAPPED:-}"
+
+  echo ""
+  echo "리허설 통과 (KMS 축). 이 결과를 docs/runbook/releases.md에 날짜와 함께 기록한다."
+  echo ""
+  echo "**G-1은 운영 백업본에서 돌린 결과로 닫는다.** 이 실행은 격리된 클러스터를"
+  echo "새로 만들어 절차와 배선을 확인한 것이다 — 특정 백업본의 건강이 아니다."
+else
+  OTHER_KEY="$(head -c 32 /dev/urandom | base64 -w0)"
+  verify_fails_without "다른 키로는" FIELD_ENCRYPTION_KEY="$OTHER_KEY"
+
+  echo ""
+  echo "리허설 통과 (로컬 키 축). 이 결과를 docs/runbook/releases.md에 날짜와 함께 기록한다."
+  echo ""
+  echo "경고: KMS_KEY_NAME이 없어 로컬 키로 돌았다." >&2
+  echo "      **이 결과는 G-1을 충족하지 않는다** — G-1이 보는 것은 KMS 축이다(IR-6)." >&2
+fi
