@@ -77,7 +77,8 @@ services:
     expose:
       - '5432'
     volumes:
-      - core-data:/var/lib/postgresql/data
+      # pg18+ 이미지는 상위 디렉터리 마운트를 요구한다(pg_ctlcluster 스타일). https://github.com/docker-library/postgres/pull/1259
+      - core-data:/var/lib/postgresql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres -d ethos_core']
       interval: 5s
@@ -101,7 +102,8 @@ services:
     expose:
       - '5432'
     volumes:
-      - community-data:/var/lib/postgresql/data
+      # pg18+ 이미지는 상위 디렉터리 마운트를 요구한다(pg_ctlcluster 스타일). https://github.com/docker-library/postgres/pull/1259
+      - community-data:/var/lib/postgresql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres -d ethos_community']
       interval: 5s
