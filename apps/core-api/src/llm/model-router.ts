@@ -7,8 +7,12 @@
  * 라우팅은 작업 종류로 결정한다. 민감도로 모델을 바꾸지는 않는다 —
  * 민감한 대화라고 더 좋은 모델을 쓰는 게 아니라, 애초에 모든 제공자가
  * 무학습 정책을 만족해야 하기 때문이다.
+ *
+ * **그 "애초에"를 생성자가 검사한다**(`X-5` · `no-train.ts`). 이 문단은 오래
+ * 주석으로만 있었고, 주석은 아무것도 막지 못했다.
  */
 import type { LlmClient, LlmTask } from './llm.client.js';
+import { assertNoTrain } from './no-train.js';
 
 export interface RouteSpec {
   tier: 'small' | 'large';
@@ -44,9 +48,16 @@ export class ModelRouter {
   /** 호출 사용량. 비용 대시보드와 테스트가 함께 쓴다. */
   readonly usage: RouterUsage[] = [];
 
+  /**
+   * **여기가 `X-5`의 검사 자리다.** 라우터를 지나지 않는 LLM 호출이 없으므로,
+   * 생성자에서 막으면 *"목록에 없는 제공자는 애초에 닿지 못한다"*가 성립한다.
+   */
   constructor(
     private readonly clients: { small: LlmClient; large: LlmClient },
-  ) {}
+  ) {
+    assertNoTrain(clients.small.provider);
+    assertNoTrain(clients.large.provider);
+  }
 
   clientFor(task: LlmTask): LlmClient {
     return this.clients[ROUTES[task].tier];
