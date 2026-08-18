@@ -253,10 +253,7 @@ export class SessionService {
       await this.memories.markUsed(recalled.map((m) => m.id));
     }
 
-    await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
-      sessionId,
-      serialize(nextState),
-    ]);
+    await this.advance(sessionId, nextState, issued);
 
     return {
       issued,
@@ -314,10 +311,7 @@ export class SessionService {
       await this.writeMessage(sessionId, session.retention_mode, 'ethos', issued.text);
       await this.recordQuestionEvent(sessionId, session.retention_mode, issued);
     }
-    await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
-      sessionId,
-      serialize(nextState),
-    ]);
+    await this.advance(sessionId, nextState, issued);
 
     return { issued, progress: { stage: nextState.stage, asked: nextState.totalAsked } };
   }
@@ -331,10 +325,7 @@ export class SessionService {
       await this.writeMessage(sessionId, session.retention_mode, 'ethos', issued.text);
       await this.recordQuestionEvent(sessionId, session.retention_mode, issued);
     }
-    await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
-      sessionId,
-      serialize(nextState),
-    ]);
+    await this.advance(sessionId, nextState, issued);
 
     return { issued, progress: { stage: nextState.stage, asked: nextState.totalAsked } };
   }
@@ -421,6 +412,48 @@ export class SessionService {
   ): Promise<void> {
     const session = await this.load(sessionId, userId);
     await this.writeMessage(sessionId, session.retention_mode, sender, content);
+  }
+
+  /**
+   * 상태를 진전시키고 **경로를 기록한다** (`E-15`).
+   *
+   * 세 호출부(답변·중간 요약 확정·첫 질문)가 같은 `UPDATE`를 쓰고 있었다. 경로
+   * 기록을 세 곳에 각각 붙이면 **한 곳이 빠지는 날 그 세션만 기록이 비고, 빈 것과
+   * 안 지나간 것이 구분되지 않는다.**
+   *
+   * `model_route`는 **`제공자/모델`별 누계**다.
+   *
+   * ```json
+   * { "vertex/gemini-2.5-pro": { "issued": 3, "fallback": 1 } }
+   * ```
+   *
+   * - `issued` — 그 모델이 만든 문장이 나갔다
+   * - `fallback` — 생성이 실패해 검수된 폴백이 나갔다. **입력은 이미 그 제공자에
+   *   닿았으므로 `X-5` 감사에서는 이쪽도 접촉으로 센다**
+   *
+   * **누계를 SQL에서 더한다.** 읽어서 더한 뒤 쓰면 같은 세션에 두 요청이 겹칠 때
+   * 한쪽이 사라진다 — 대화는 한 사람이 이어 가지만 재전송은 겹친다.
+   */
+  private async advance(sessionId: string, nextState: FsmState, issued: Issued): Promise<void> {
+    if (issued.kind !== 'question') {
+      await this.db.query('UPDATE conversation_sessions SET fsm_state = $2 WHERE id = $1', [
+        sessionId,
+        serialize(nextState),
+      ]);
+      return;
+    }
+
+    const key = `${issued.provider}/${issued.modelId}`;
+    await this.db.query(
+      `UPDATE conversation_sessions
+          SET fsm_state = $2,
+              model_route = jsonb_set(model_route, ARRAY[$3::text], jsonb_build_object(
+                'issued',   COALESCE((model_route -> $3 ->> 'issued')::int, 0)   + $4::int,
+                'fallback', COALESCE((model_route -> $3 ->> 'fallback')::int, 0) + $5::int
+              ), true)
+        WHERE id = $1`,
+      [sessionId, serialize(nextState), key, issued.usedFallback ? 0 : 1, issued.usedFallback ? 1 : 0],
+    );
   }
 
   /** 소유권이 이미 확인된 경로에서 쓰는 내부 기록. 중복 조회를 피한다. */
