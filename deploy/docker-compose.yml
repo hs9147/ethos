@@ -52,6 +52,18 @@ services:
       VERTEX_MODEL_LARGE: ${VERTEX_MODEL_LARGE}
       VERTEX_MODEL_SMALL: ${VERTEX_MODEL_SMALL}
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/gcp-sa.json
+      # OIDC 넷이 다 있어야 OidcIdentityProvider가 선다 — 하나라도 비면
+      # auth.controller.ts가 DevIdentityProvider로 떨어지고, 그건 production에서
+      # 생성 자체가 거부된다(기동 실패). .env.deploy.example에는 있었는데
+      # 이 파일에 배선이 아예 빠져 있었다.
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-ethos}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_REDIRECT_URI: ${OIDC_REDIRECT_URI:-}
+      # 비워 두면 Agent Card가 나가지 않는다(의도된 동작) — endpoint가 실제로
+      # 응답할 때만 채운다.
+      A2A_BASE_URL: ${A2A_BASE_URL:-}
     volumes:
       # 서비스 계정 키. 읽기 전용으로만 넣는다.
       - ./secrets/gcp-sa.json:/run/secrets/gcp-sa.json:ro
