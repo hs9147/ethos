@@ -173,10 +173,10 @@ export COMMUNITY_DATABASE_URL="postgres://$(whoami)@127.0.0.1:5432/ethos_communi
 기존 PostgreSQL과 충돌하지 않도록 전용 클러스터를 55432 포트에 띄운다.
 
 ```bash
-sudo apt-get install -y postgresql-16 postgresql-16-pgvector
+sudo apt-get install -y postgresql-18 postgresql-18-pgvector
 sudo mkdir -p /var/lib/postgresql/ethos && sudo chown postgres:postgres /var/lib/postgresql/ethos
-sudo -u postgres /usr/lib/postgresql/16/bin/initdb -D /var/lib/postgresql/ethos/data -U postgres --auth=trust
-sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D /var/lib/postgresql/ethos/data \
+sudo -u postgres /usr/lib/postgresql/18/bin/initdb -D /var/lib/postgresql/ethos/data -U postgres --auth=trust
+sudo -u postgres /usr/lib/postgresql/18/bin/pg_ctl -D /var/lib/postgresql/ethos/data \
   -o '-p 55432' -l /var/lib/postgresql/ethos/pg.log start
 psql -h 127.0.0.1 -p 55432 -U postgres \
   -c "CREATE DATABASE ethos_core;" -c "CREATE DATABASE ethos_community;"
@@ -185,11 +185,11 @@ export CORE_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_core"
 export COMMUNITY_DATABASE_URL="postgres://postgres@127.0.0.1:55432/ethos_community"
 ```
 
-ODROID(arm64)에서도 같은 절차다. 배포판 저장소에 `postgresql-16-pgvector`가 arm64로
+ODROID(arm64)에서도 같은 절차다. 배포판 저장소에 `postgresql-18-pgvector`가 arm64로
 올라와 있는지 먼저 확인한다 — 없으면 PGDG 저장소를 추가하거나 방법 A로 간다.
 
 ```bash
-apt-cache policy postgresql-16-pgvector
+apt-cache policy postgresql-18-pgvector
 ```
 
 ### 방법 D: Windows (Docker Desktop)
@@ -213,14 +213,14 @@ docker exec -it ethos-core-db psql -U postgres -d ethos_core
 
 ### 방법 E: ODROID (arm64, Docker)
 
-`pgvector/pgvector:pg16` 이미지는 **linux/amd64와 linux/arm64를 제공한다**(확인함).
+`pgvector/pgvector:pg18` 이미지는 **linux/amd64와 linux/arm64를 제공한다**(확인함).
 따라서 64비트 ODROID에서는 방법 A가 그대로 동작한다.
 
 ```bash
 sudo apt-get install -y docker.io docker-compose-v2   # 배포판에 따라 docker-compose-plugin
 sudo usermod -aG docker "$USER"     # 로그아웃 후 다시 로그인
 docker compose up -d
-docker image inspect pgvector/pgvector:pg16 --format '{{.Architecture}}'   # arm64
+docker image inspect pgvector/pgvector:pg18 --format '{{.Architecture}}'   # arm64
 ```
 
 **32비트(`armv7l`)에는 이 이미지가 없다.** `exec format error`나 `no matching manifest`가

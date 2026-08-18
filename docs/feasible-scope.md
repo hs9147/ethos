@@ -137,6 +137,6 @@ Dex 서버 없이도 검증되는 부분이 있었다. **JWKS 조회와 서명 �
 ## 5. `pgvector` — 확인함
 
 `core/0001_types.sql`이 `CREATE EXTENSION vector`를 요구하는 것이 맞다. 배포 이미지는
-`pgvector/pgvector:pg16`이므로 compose 경로에서는 문제가 없지만, **다른 방식으로
+`pgvector/pgvector:pg18`이므로 compose 경로에서는 문제가 없지만, **다른 방식으로
 Postgres를 세우면 첫 마이그레이션에서 멈춘다.** `INFRA-0` 준비 목록에 확장이 명시돼
 있는지 확인이 필요하다는 지적에 동의한다.

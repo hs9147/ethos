@@ -155,12 +155,12 @@ macOS를 포함한 전체 설치 절차는 [실행 방법](../getting-started.md
 Docker가 있으면 컨테이너로, 없으면 로컬 PostgreSQL로 띄운다. 아래는 로컬 설치 기준이다.
 
 ```bash
-# 1. PostgreSQL 16 + pgvector
-sudo apt-get install -y postgresql-16 postgresql-16-pgvector
+# 1. PostgreSQL 18 + pgvector
+sudo apt-get install -y postgresql-18 postgresql-18-pgvector
 
 # 2. 클러스터 기동 (postgres 사용자로)
-sudo -u postgres /usr/lib/postgresql/16/bin/initdb -D /var/lib/postgresql/ethos/data -U postgres --auth=trust
-sudo -u postgres /usr/lib/postgresql/16/bin/pg_ctl -D /var/lib/postgresql/ethos/data -o '-p 55432' -l /var/lib/postgresql/ethos/pg.log start
+sudo -u postgres /usr/lib/postgresql/18/bin/initdb -D /var/lib/postgresql/ethos/data -U postgres --auth=trust
+sudo -u postgres /usr/lib/postgresql/18/bin/pg_ctl -D /var/lib/postgresql/ethos/data -o '-p 55432' -l /var/lib/postgresql/ethos/pg.log start
 
 # 3. 데이터베이스 생성 (ADR-0003: 두 저장소는 분리된다)
 psql -h 127.0.0.1 -p 55432 -U postgres -c "CREATE DATABASE ethos_core;" -c "CREATE DATABASE ethos_community;"

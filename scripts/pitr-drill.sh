@@ -27,7 +27,7 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BASE=/var/lib/postgresql/drill
-PGBIN=/usr/lib/postgresql/16/bin
+PGBIN=/usr/lib/postgresql/18/bin
 PORT_PRIMARY=55901
 PORT_RESTORED=55902
 SECRET='복구되어야 하는 결정문이다'

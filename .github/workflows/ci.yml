@@ -20,7 +20,7 @@ jobs:
       # Core와 Community는 운영에서 별도 인스턴스다 (ADR-0003).
       # CI에서도 별도 컨테이너로 띄워 한쪽 자격증명으로 다른 쪽에 닿을 수 없게 한다.
       core-db:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg18
         env:
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: ethos_core
@@ -30,7 +30,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
 
       community-db:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg18
         env:
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: ethos_community
