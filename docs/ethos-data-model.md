@@ -1,6 +1,6 @@
 # Ethos 데이터 모델 상세
 
-아키텍처 설계(`ethos-architecture.md`)의 저장소 구성을 전제로 한 DDL 수준 스키마다. Core DB와 Community DB는 물리적으로 분리된 PostgreSQL 인스턴스이며, 서로 FK를 걸 수 없다. 모든 DDL은 PostgreSQL 16 기준이다.
+아키텍처 설계(`ethos-architecture.md`)의 저장소 구성을 전제로 한 DDL 수준 스키마다. Core DB와 Community DB는 물리적으로 분리된 PostgreSQL 인스턴스이며, 서로 FK를 걸 수 없다. 모든 DDL은 PostgreSQL 18 기준이다.
 
 표기 원칙.
 

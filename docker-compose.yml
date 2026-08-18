@@ -23,7 +23,7 @@
 
 services:
   core-db:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg18
     container_name: ethos-core-db
     environment:
       POSTGRES_PASSWORD: dev
@@ -39,7 +39,7 @@ services:
       retries: 10
 
   community-db:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg18
     container_name: ethos-community-db
     environment:
       POSTGRES_PASSWORD: dev

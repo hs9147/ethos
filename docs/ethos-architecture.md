@@ -241,7 +241,7 @@ MVP에서는 구현하지 않고 계약만 고정한다.
 | 프런트엔드 | Next.js + TypeScript, PWA | 기획서 그대로 |
 | Core API | NestJS + TypeScript | 프런트와 타입 공유, 모듈 경계 강제에 유리 |
 | AI Service | Python + FastAPI | LLM SDK·평가 도구 생태계 |
-| DB | PostgreSQL 16 + pgvector, 커뮤니티 별도 인스턴스 | |
+| DB | PostgreSQL 18 + pgvector, 커뮤니티 별도 인스턴스 | |
 | 캐시·큐 | Redis + BullMQ | 알림·파기 배치·랭킹 갱신 |
 | 인프라 | AWS 서울, ECS Fargate, RDS, ElastiCache, CloudFront, WAF | IaC는 Terraform |
 | 결제 | 국내 PG(토스페이먼츠 등) 위젯 연동 | 웹훅 멱등 처리 필수 |

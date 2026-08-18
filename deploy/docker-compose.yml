@@ -58,7 +58,7 @@ services:
     mem_limit: 384m
 
   core-db:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg18
     container_name: ethos-core-db
     restart: unless-stopped
     environment:
@@ -84,7 +84,7 @@ services:
     mem_limit: 768m
 
   community-db:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg18
     container_name: ethos-community-db
     restart: unless-stopped
     environment:
