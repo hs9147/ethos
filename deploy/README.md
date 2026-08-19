@@ -31,6 +31,36 @@ curl -sf http://127.0.0.1/v1/community/today
 docker compose -f deploy/docker-compose.yml exec api pnpm db:migrate
 ```
 
+### `ethos_app` 비밀번호 — **마이그레이션이 주지 않는다**
+
+마이그레이션은 역할을 만들고 `LOGIN`과 권한까지 준다(core `0001`·`0013`, community `0002`·`0003`).
+**비밀번호는 주지 않는다** — 컨테이너 PG는 `scram-sha-256`이라 **`LOGIN`이 있어도
+비밀번호가 없으면 붙지 못한다.** 이 단계를 빠뜨리면 앱이 DB에 닿지 못한 채 뜬다.
+
+```bash
+set -a; . deploy/.env.deploy; set +a          # APP_DB_PASSWORD를 읽는다
+
+echo "ALTER ROLE ethos_app WITH PASSWORD :'pw';" \
+  | docker compose -f deploy/docker-compose.yml exec -T core-db \
+      psql -U postgres -d ethos_core -v pw="$APP_DB_PASSWORD" -f -
+
+echo "ALTER ROLE ethos_app WITH PASSWORD :'pw';" \
+  | docker compose -f deploy/docker-compose.yml exec -T community-db \
+      psql -U postgres -d ethos_community -v pw="$APP_DB_PASSWORD" -f -
+```
+
+**`:'pw'`로 넘기는 이유** — 값을 SQL 문장에 이어 붙이면 따옴표가 든 비밀번호에서 문장이
+깨지고, 깨지지 않더라도 **그 문장이 셸 이력에 남는다.** psql 변수로 주면 문장에는
+자리만 남는다. **`-c`가 아니라 `-f -`인 것도 그래서다** — `-c`는 변수를 치환하지 않는다.
+
+확인은 실제로 그 역할로 붙어 보는 것이다.
+
+```bash
+docker compose -f deploy/docker-compose.yml exec -T -e PGPASSWORD="$APP_DB_PASSWORD" \
+  core-db psql -h 127.0.0.1 -U ethos_app -d ethos_core -tAc "SELECT current_user"
+# ethos_app
+```
+
 ## 비밀
 
 **1차는 시크릿 매니저를 두지 않는다** — 파일 마운트 + 접근 제한이다(생태계 K3).

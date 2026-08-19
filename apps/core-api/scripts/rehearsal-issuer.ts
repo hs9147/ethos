@@ -20,8 +20,13 @@
  *   EXTERNAL_ISSUER=https://society.local/dex \
  *     pnpm --filter @ethos/core-api rehearsal-issuer <subject>
  *
- * **production에서는 실행을 거부한다.** 이 프로세스가 서명한 토큰으로 운영 API가
- * 열리면 인증이 없는 것과 같다.
+ * **production 거부는 서명하는 경로에만 건다.** 이 프로세스가 서명한 토큰으로 운영
+ * API가 열리면 인증이 없는 것과 같다 — 그것이 거부의 이유이고, **`EXTERNAL_ISSUER`
+ * 모드는 서명하지 않는다.** 서버를 띄우지 않고 신원만 연결한다.
+ *
+ * 넓게 걸었더니 리허설이 `NODE_ENV`를 내려서 돌았다(chofam §41.4). **그쪽이 더 나쁘다** —
+ * `NODE_ENV`를 내리면 이 가드 하나가 아니라 **개발용 키 공급자·목업 생성기·개발용
+ * 로그인까지 한꺼번에 열린다.** 우회되는 가드는 지키는 것이 없다.
  */
 import { createServer } from 'node:http';
 import { createSign, generateKeyPairSync } from 'node:crypto';
@@ -29,17 +34,22 @@ import { loadEnvFile } from '@ethos/db';
 import { CoreDb } from '../src/db/db.service.js';
 import { AuthService } from '../src/auth/auth.service.js';
 import { FieldCrypto } from '../src/crypto/field-crypto.js';
-import { LocalKeyProvider } from '../src/crypto/key-provider.js';
+import { dataKey } from '../src/crypto/key-provider.js';
 
 loadEnvFile();
-
-if (process.env.NODE_ENV === 'production') {
-  throw new Error('rehearsal-issuer must not run in production');
-}
 
 const PORT = Number(process.env.REHEARSAL_ISSUER_PORT ?? 4567);
 /** 상대가 발급자를 가져오면 그 주소가 `iss`가 된다. 그때 우리는 서버를 띄우지 않는다. */
 const EXTERNAL_ISSUER = process.env.EXTERNAL_ISSUER;
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
+// 서명하는 모드만 막는다. 신원 연결은 운영에서도 필요한 준비다(Q-13).
+if (!EXTERNAL_ISSUER && IS_PRODUCTION) {
+  throw new Error(
+    'rehearsal-issuer는 production에서 토큰을 서명하지 않는다. ' +
+      '상대 발급자를 세우고 EXTERNAL_ISSUER로 신원만 연결한다.',
+  );
+}
 const ISSUER = EXTERNAL_ISSUER ?? `http://127.0.0.1:${PORT}`;
 const AUDIENCE = process.env.OIDC_AUDIENCE ?? 'ethos';
 const SUBJECT = process.argv[2] ?? 'rehearsal-caller';
@@ -86,7 +96,10 @@ const server = createServer((req, res) => {
 const core = new CoreDb(process.env.CORE_DATABASE_URL);
 
 async function main(): Promise<void> {
-  const auth = new AuthService(core, new FieldCrypto(await new LocalKeyProvider().dataKey()));
+  // 키는 앱과 같은 자리에서 고른다. 여기서 `LocalKeyProvider`를 직접 부르면
+  // **`EXTERNAL_ISSUER` 모드가 production에서 가드를 통과하고도 그 다음 줄에서 죽는다** —
+  // 그 공급자는 `E-KMS` 이후 production에서 생성 자체가 거부되기 때문이다.
+  const auth = new AuthService(core, new FieldCrypto(await dataKey()));
 
   // 대리 호출은 **계정을 만들지 않는다.** 그래서 리허설 전에 신원을 미리 연결해 둔다 —
   // 이것이 심사 왕복에도 그대로 필요한 준비다 (3차 질의서 Q-13).
@@ -95,6 +108,8 @@ async function main(): Promise<void> {
   if (EXTERNAL_ISSUER) {
     console.log(`발급자: ${ISSUER} (외부 — 서버를 띄우지 않는다)`);
     console.log(`계정:   ${EMAIL} (${userId})`);
+    // 이 모드는 서명하지 않지만 **쓰기는 한다.** 운영 DB에 신원이 하나 붙는다.
+    if (IS_PRODUCTION) console.log('※ production DB에 이 신원을 연결했다.');
     console.log('');
     console.log('상대가 서명한 토큰의 sub가 위 subject와 같아야 왕복이 시작된다.');
     console.log('API를 이 설정으로 띄운다:');

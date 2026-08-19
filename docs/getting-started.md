@@ -270,7 +270,8 @@ Copy-Item .env.example .env     # Windows
 pnpm db:migrate                 # .env의 소유자 연결을 쓴다
 ```
 
-마지막 마이그레이션(0013)이 `ethos_app` 역할을 만든다. 애플리케이션은 소유자가 아니라
+`ethos_app` 역할은 **첫 마이그레이션이 만들고**(core `0001`·community `0002`) core
+`0013`이 권한을 준다. 애플리케이션은 소유자가 아니라
 이 역할로 붙어야 원장 추가 전용과 감사 불변이 런타임에서 강제된다. `.env`의
 `*_APP_DATABASE_URL`은 소유자 URL에서 사용자 이름만 `ethos_app`으로 바꾼 것이다.
 
