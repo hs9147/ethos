@@ -608,3 +608,57 @@ society에 **적립 연산이 없다**(`credit_entry.kind`가 `consume`·`refund
 | **`A-6`** | 인건비 | ethos → afo 회신 (종전 대기 그대로) |
 
 **`B5`는 `G-1`을 막지 않는다.**
+
+---
+
+## IR-8 업무지시 — 2026-08-20
+
+> **총괄:** chofam · **정본:** [업무지시서 §42·§43](https://github.com/hs9147/chofam/blob/main/docs/work-orders.md) · [배포 가이드 `INFRA-14`](https://github.com/hs9147/chofam/blob/main/docs/deployment-guide.md)
+
+### 순서가 있다 — ①이 ④를 막는다
+
+`INFRA-11` 리허설이 ethos에서 결함 셋을 드러냈다(chofam §41.3 ④⑤⑥). 그중 **⑥이 절차의 구멍**이고, 그것을 메우지 않으면 `INFRA-14`는 반드시 그 자리에서 멈춘다.
+
+| # | | 완료 기준 |
+|---|---|---|
+| **①** | **`deploy/README.md`에 `ethos_app` 비밀번호 설정 단계를 넣는다.** 마이그레이션 단계(28행) 바로 뒤 | **빈 DB에서 `deploy/README.md`만 따라가 앱이 `ethos_app`으로 붙는다** |
+| **②** | **`docs/getting-started.md:273`의 사실 오류 정정** | 실제 파일과 문장이 일치한다 |
+| ③ | **`rehearsal-issuer`의 production 가드를 서명 모드로 좁힌다** | 가드가 서명하는 경로에만 걸린다 |
+| **④** | **`INFRA-14` 빈 상태 재구축** — ①이 들어간 뒤 | 문서 밖 명령 **0개**로 `INFRA-2`의 검증 통과 |
+
+### ① — 값은 있는데 넣는 단계가 없다
+
+```
+deploy/docker-compose.yml:36   postgres://ethos_app:${APP_DB_PASSWORD}@core-db:5432/…
+deploy/.env.deploy.example:16  APP_DB_PASSWORD=
+마이그레이션 전체                 PASSWORD를 주는 줄이 없다
+```
+
+컨테이너 PG는 `scram-sha-256`이다. **`LOGIN`이 있어도 비밀번호가 없으면 붙지 못한다.** 리허설에서는 손으로 `ALTER ROLE`을 넣어 풀었고 **그것이 절차가 되지 못했다.**
+
+**쓸 것은 이미 있다** — `docs/getting-started.md:277-281`의 두 줄과 같은 것이되 값은 `$APP_DB_PASSWORD`다.
+
+### 마이그레이션 비대칭은 고치지 않는다
+
+**총괄이 두 파일을 다 열어 확인했다. 갈린 것은 순서와 배치뿐이고 결과는 같다.**
+
+| | core | community |
+|---|---|---|
+| 역할 생성 | `0001_types.sql` | `0002_app_role.sql` |
+| **`LOGIN`** | **`0013_app_role.sql:10`** | `0002` |
+| 함수 실행 | `0013` 일괄 | **`0003`에서 함수별로** — `PUBLIC` 회수 후 직접 |
+| 비밀번호 | 없음 | 없음 |
+
+**`LOGIN`은 양쪽 다 준다.** 함수 권한도 갈리지 않는다(`0003:51-54`).
+
+> **적용된 마이그레이션은 이력이므로 고쳐 쓰지 않는다.** 표기를 맞추려고 `0001`·`0013`을 다시 쓰면 이미 돈 데이터베이스와 파일이 어긋난다. **비대칭은 그대로 둔다** — 대신 그 때문에 문서가 틀렸으니 ②로 문서를 고친다.
+
+### ② — 틀린 문장
+
+`docs/getting-started.md:273`이 *"마지막 마이그레이션(0013)이 `ethos_app` 역할을 만든다"*고 적었다. **만드는 것은 `0001`(core)·`0002`(community)이고 `0013`은 권한을 준다.**
+
+### ③ — ethos가 정한다
+
+`rehearsal-issuer`의 production 가드가 `EXTERNAL_ISSUER` 모드까지 막아 리허설이 일회성 컨테이너에서 `NODE_ENV`를 내려 돌았다(chofam §41.4). **가드의 이유는 *"이 프로세스가 서명한 토큰으로 운영 API가 열리면 인증이 없는 것과 같다"*인데, `EXTERNAL_ISSUER`는 서명하지 않는다** — 서버를 띄우지 않고 신원만 연결한다.
+
+**가드를 좁히는 것이 맞아 보이지만 판단은 ethos 몫이다.** 좁히지 않기로 하면 그 이유를 적는다.
