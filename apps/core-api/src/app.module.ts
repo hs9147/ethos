@@ -16,6 +16,7 @@ import { CreditService } from './credits/credit.service.js';
 import { CreditController } from './credits/credit.controller.js';
 import { DecisionService } from './decisions/decision.service.js';
 import { SessionService } from './decisions/session.service.js';
+import { createSocietyLedger } from './credits/society.ledger.js';
 import {
   EphemeralBuffer,
   EphemeralStoreToken,
@@ -111,6 +112,8 @@ export class DbModule {}
           crypto,
           undefined,
           createQuestionGenerator(),
+          // 설정이 없으면 `null`이고 A2A도 로컬 원장에서 뺀다 (IR-9 ①).
+          createSocietyLedger(),
         ),
     },
     // 인스턴스가 여러 개일 때 프로세스 밖에 있어야 하는 상태 둘. REDIS_URL이 없으면

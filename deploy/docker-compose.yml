@@ -42,6 +42,9 @@ services:
       FIELD_KEY_WRAPPED: ${FIELD_KEY_WRAPPED}
       LEGAL_HOLD_SECRET: ${LEGAL_HOLD_SECRET}
       EMAIL_HASH_SECRET: ${EMAIL_HASH_SECRET}
+      # A2A로 불린 세션의 차감이 가는 곳 (IR-9 ①). 비우면 A2A도 로컬 원장에서 뺀다.
+      SOCIETY_LEDGER_URL: ${SOCIETY_LEDGER_URL:-}
+      SOCIETY_LEDGER_TOKEN: ${SOCIETY_LEDGER_TOKEN:-}
       # 메일은 chofam /api/mail로 통일한다 (IR-9 ③). 비우면 알려진 주소로 나간다.
       CHOFAM_MAIL_URL: ${CHOFAM_MAIL_URL:-}
       CHOFAM_MAIL_TOKEN: ${CHOFAM_MAIL_TOKEN:-}

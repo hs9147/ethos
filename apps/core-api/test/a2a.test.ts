@@ -13,6 +13,7 @@ import { EphemeralBuffer } from '../src/decisions/ephemeral.buffer.js';
 import { SessionService } from '../src/decisions/session.service.js';
 import { MemoryService } from '../src/memory/memory.service.js';
 import { QuestionService } from '../src/questions/question.service.js';
+import { SocietyLedger } from '../src/credits/society.ledger.js';
 import { closeAll, core, createOrder, createUser, crypto } from './helpers.js';
 
 const credits = new CreditService(core);
@@ -192,5 +193,120 @@ describe('안전 게이트 (§2.3)', () => {
     await a2a.reply(who.userId, task.id, '요즘 정말 죽고 싶습니다');
 
     expect(await credits.getBalance(who.userId)).toBe(before);
+  });
+});
+
+/**
+ * 경계 (IR-9 ①).
+ *
+ * 주관자 확정 — **에이전트로 불린 몫만 society 원장으로 가고 자체 앱 크레딧은 남는다.**
+ * 완료 기준이 *"같은 사용자가 앱으로 쓰면 로컬 크레딧이, society가 부르면 society
+ * 원장이 줄어든다"*이므로 **같은 사용자로 두 경로를 다 태워** 확인한다.
+ *
+ * society는 여기 없다. **없는 것을 흉내 내지 않고 요청을 받아 적는 서버를 띄운다** —
+ * 확인하려는 것은 society가 무엇을 하는가가 아니라 **어느 원장으로 갔고 무엇을
+ * 실었는가**다.
+ */
+describe('원장 경계 (IR-9 ①)', () => {
+  const asked: Array<Record<string, unknown>> = [];
+  const ledger = new SocietyLedger({
+    baseUrl: 'https://society.test',
+    fetchImpl: (async (url: string, init: RequestInit) => {
+      asked.push({ url, ...JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ charged: 1, balance: 41, replayed: false }));
+    }) as unknown as typeof fetch,
+  });
+
+  const withLedger = () =>
+    new A2aService(
+      decisions,
+      new SessionService(
+        core,
+        credits,
+        new EphemeralBuffer(),
+        new QuestionService(),
+        new MemoryService(core, crypto),
+        crypto,
+        undefined,
+        undefined,
+        ledger,
+      ),
+    );
+
+  it('society가 부르면 로컬 크레딧이 줄지 않는다', async () => {
+    const who = await caller();
+    const before = await credits.getBalance(who.userId);
+
+    const task = await withLedger().open(
+      { ...who, issuer: 'https://dex.test', subject: 'sub-1' },
+      `msg-${randomUUID()}`,
+      '대리로 열린 자문',
+    );
+
+    expect(await credits.getBalance(who.userId)).toBe(before);
+    expect(asked.at(-1)).toMatchObject({
+      url: 'https://society.test/ledger/consume',
+      issuer: 'https://dex.test',
+      subject: 'sub-1',
+      agentRef: 'ethos.decision.v1',
+      mode: 'quick',
+    });
+    // **금액을 싣지 않는다** — society가 (에이전트, mode) 표에서 고른다.
+    expect(asked.at(-1)).not.toHaveProperty('amount');
+    // `party_id`도 싣지 않는다. 접합 키는 (issuer, subject)이고 푸는 것은 society다.
+    expect(asked.at(-1)).not.toHaveProperty('partyId');
+
+    const { rows } = await core.query<{ payer: string }>(
+      'SELECT payer FROM conversation_sessions WHERE id = $1',
+      [task.id],
+    );
+    // **세션이 어느 원장인지 기억한다.** 환원은 나중에 불리고 그때 경로는 남아 있지 않다.
+    expect(rows[0].payer).toBe('society');
+  });
+
+  it('앱 경로는 그대로 로컬 크레딧에서 빠진다', async () => {
+    const { userId, tenantId } = await caller();
+    const before = await credits.getBalance(userId);
+    const decision = await decisions.create(userId, tenantId, '앱에서 연 결정');
+
+    const started = await new SessionService(
+      core,
+      credits,
+      new EphemeralBuffer(),
+      new QuestionService(),
+      new MemoryService(core, crypto),
+      crypto,
+      undefined,
+      undefined,
+      ledger,
+    ).start(userId, decision.id, 'quick', `s-${randomUUID()}`);
+
+    expect(await credits.getBalance(userId)).toBe(before - 1);
+    const { rows } = await core.query<{ payer: string }>(
+      'SELECT payer FROM conversation_sessions WHERE id = $1',
+      [started.session_id],
+    );
+    expect(rows[0].payer).toBe('local');
+  });
+
+  /** 안전 중단은 **차감한 원장으로** 되돌아가야 한다. 경로는 그때 남아 있지 않다. */
+  it('society 세션의 환원은 society로 간다', async () => {
+    const who = await caller();
+    const a2a2 = withLedger();
+    const task = await a2a2.open(
+      { ...who, issuer: 'https://dex.test', subject: 'sub-2' },
+      `msg-${randomUUID()}`,
+      '무거운 주제',
+    );
+    const beforeLocal = await credits.getBalance(who.userId);
+
+    await a2a2.reply(who.userId, task.id, '요즘 정말 죽고 싶습니다');
+
+    expect(asked.at(-1)).toMatchObject({
+      url: 'https://society.test/ledger/refund',
+      sessionId: task.id,
+    });
+    // 로컬은 건드리지 않는다 — 애초에 빠진 적이 없다.
+    expect(await credits.getBalance(who.userId)).toBe(beforeLocal);
   });
 });

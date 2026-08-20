@@ -26,6 +26,8 @@
 | `FIELD_KEY_WRAPPED` | KMS가 감싼 데이터 키 | `pnpm --filter @ethos/core-api kms-wrap`이 만든다. **비밀이 아니다** — 푸는 권한이 비밀이다 |
 | `FIELD_ENCRYPTION_KEY` | 필드 암호화 데이터 키 (base64 32바이트) | **개발용이다.** 미설정 시 고정 키로 파생된다. **키를 잃으면 `_enc` 컬럼을 복구할 수 없다** (ADR-0012) |
 | `REDIS_URL` | 비기억 버퍼·속도 제한 카운터 | 없으면 인메모리로 떨어진다. **production에서는 필수** (ADR-0013) |
+| `SOCIETY_LEDGER_URL` | A2A로 불린 세션의 차감이 가는 곳 | 없으면 **A2A도 로컬 원장**에서 뺀다(IR-9 ①). 자체 앱 경로는 언제나 로컬이다 |
+| `SOCIETY_LEDGER_TOKEN` | 있으면 `Authorization: Bearer` | 서비스 신원(`B5`의 서비스 계정 축) |
 | `CHOFAM_MAIL_URL` | chofam 메일 API 주소 | **개발에서 없으면 로그만 남긴다** — 진짜 사용자에게 나가지 않게 한다. **production에서는 없어도 알려진 주소로 나간다**(IR-9 ③) |
 | `CHOFAM_MAIL_TOKEN` | 있으면 `Authorization: Bearer` | 메일 API가 요구하면 |
 | `APP_BASE_URL` | 메일 링크의 앱 주소 | 기본 `http://localhost:3000` |
