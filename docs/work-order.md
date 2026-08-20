@@ -816,3 +816,32 @@ apps/core-api/src/notifications/notifier.ts:51   const url = process.env.SMTP_UR
 | **발급자 검증** | **바꿀 것이 없다.** `oidc.verifier.ts`가 표준 디스커버리이고, **society·afo가 ethos를 본으로 고쳤다** |
 | §42 ①③ | 끝났다 |
 | `INFRA-14` | ①(비밀번호 절차)이 들어갔으니 **이제 돌 수 있다** |
+
+### IR-9 갱신 ② — 이름이 섰다. 남은 셋은 그대로 (2026-08-20)
+
+> **`INFRA-11` 완료** — [§49](https://github.com/hs9147/chofam/blob/main/docs/work-orders.md)
+
+| | |
+|---|---|
+| **`ethos.decision.v1`** | **`registered`** · `https://ethos.cho-fam.com/a2a` · `signals: []` |
+
+**`signals`가 빈 배열이다** — 프로브와 발급 검사기가 같은 카드를 봤고 **지적이 없었다.**
+
+> **`INFRA-11` §4 리허설에서 ethos 왕복이 `EXTERNAL_ISSUER` 우회로 돌았던 것을 기억해 둔다.** 그때 막았던 것이 `B5`였고, **`B5`가 Identity Platform으로 닫혔다** — 정상 로그인 왕복은 `INFRA-5`에서 처음 선다.
+
+### 남은 셋 — 상태 그대로다
+
+| # | | 상태 |
+|---|---|---|
+| **①** | A2A 차감을 society `/ledger/consume`으로 (**`agentRef` 함께**) | 🟢 **열렸다** — society `023` + `ledger.ts:209` |
+| ② | `SESSION_COST` 상수 삭제 | ① 뒤 |
+| **③** | 자체 SMTP → chofam `/api/mail` | 🟢 **지금** — `notifier.ts:51`이 그대로다 |
+| ④ | `INFRA-14` | 🟢 §42 ①이 들어갔으니 돈다 |
+
+**③이 가장 싸다.** ①②와 순서 관계가 없고 mentor가 이미 쓰는 경로다.
+
+### society가 이름을 옮긴다 — ethos에 미치는 것
+
+**society `IR-11`이 `*.chofam.ans` → 등재 이름으로 옮긴다.** ethos 쪽 코드는 그 이름을 읽지 않으므로 **바뀌는 것이 없다** — 다만 **①에서 `agentRef`를 넘길 때 어느 이름을 쓸지는 society가 정한 것을 따른다.**
+
+> **지금 넘기기 시작하면 `*.chofam.ans`를, 옮긴 뒤면 `ethos.decision.v1`을 쓴다.** **society와 맞추는 것이 ①의 일부다** — 혼자 정하지 않는다.
