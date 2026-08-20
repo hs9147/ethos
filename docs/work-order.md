@@ -711,3 +711,26 @@ deploy/.env.deploy.example:16  APP_DB_PASSWORD=
 ### 순서
 
 **③ → (society ①) → ① → ②.** ③만 지금 독립이다.
+
+### IR-9 보충 — 앱의 모양이 정해졌다 (2026-08-20)
+
+> **주관자 확정:** *"society 앱은 메신저인 society, guild, mentor, afo, ethos를 메뉴로 갖는다. 각 메뉴는 사용자 개인으로 접근하고, 파티는 society를 통해 mentor, afo, ethos, terra와 협업한다."*
+> **정본:** [업무지시서 §44](https://github.com/hs9147/chofam/blob/main/docs/work-orders.md)
+
+**IR-9에 더할 일은 없다.** 다만 `apps/web`의 앞날이 정해졌으므로 적어 둔다.
+
+| | |
+|---|---|
+| **`apps/web`** | **메뉴 하나가 된다.** 그리는 것은 slime이고(`I-1`), 껍데기는 `ADR-1`·`B5`가 서야 생긴다 — **둘 다 주관자 미결이다.** 그 전까지 지우지 않는다 |
+| **파티 경로** | society가 `delegated`로 부른다(`gateway.ts:63`) — **지금 그대로다** |
+| **개인 경로** | `apps/web` 사용자. **크레딧은 여기 남는다**([10차 회신](https://github.com/hs9147/chofam/blob/main/docs/society-answer-10.md)의 경계) |
+
+### `MyData`를 총괄이 표시해 둔다
+
+[사용자 경로 검토 §3.1](https://github.com/hs9147/chofam/blob/main/docs/user-path-review.md)이 적은 것이다.
+
+> *"`MyData`가 특히 걸린다 — 내 데이터를 열람·내려받는 자리는 **행위가 아니라 권리**다."*
+
+**slime이 메뉴를 어떻게 표현할지 정하면**(slime IR-10 ②) **`MyData`가 그 안에 담기는지 ethos가 확인한다.** 담기지 않으면 그 사실을 적는다 — **권리를 제공하는 자리가 껍데기 바깥에 남는 것은 결함이 아니라 결정이어야 한다.**
+
+**지금 할 것은 없다.** slime이 정하기 전이다.
