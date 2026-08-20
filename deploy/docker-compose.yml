@@ -49,7 +49,7 @@ services:
       SOCIETY_AGENT_REF: ${SOCIETY_AGENT_REF:-}
       # 메일은 chofam /api/mail로 통일한다 (IR-9 ③). 비우면 알려진 주소로 나간다.
       CHOFAM_MAIL_URL: ${CHOFAM_MAIL_URL:-}
-      CHOFAM_MAIL_TOKEN: ${CHOFAM_MAIL_TOKEN:-}
+      CHOFAM_MAIL_API_KEY: ${CHOFAM_MAIL_API_KEY:-}
       ETHOS_LLM: ${ETHOS_LLM}
       VERTEX_PROJECT_ID: ${VERTEX_PROJECT_ID}
       VERTEX_REGION: ${VERTEX_REGION}

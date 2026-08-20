@@ -30,7 +30,7 @@
 | `SOCIETY_LEDGER_TOKEN` | 있으면 `Authorization: Bearer` | 서비스 신원(`B5`의 서비스 계정 축) |
 | `SOCIETY_AGENT_REF` | society가 가격표를 고르는 키 | 비우면 카드의 등재 이름. **이름 이관 시점을 society와 맞춘다** — 갈린 동안 society가 값을 찾지 못한다 |
 | `CHOFAM_MAIL_URL` | chofam 메일 API 주소 | **개발에서 없으면 로그만 남긴다** — 진짜 사용자에게 나가지 않게 한다. **production에서는 없어도 알려진 주소로 나간다**(IR-9 ③) |
-| `CHOFAM_MAIL_TOKEN` | 있으면 `Authorization: Bearer` | 메일 API가 요구하면 |
+| `CHOFAM_MAIL_API_KEY` | `x-api-key`로 붙는다 | chofam `MAIL_API_KEYS`에 등재된 값. **production 필수** — 없으면 기동을 거부한다(키 없이는 모두 401) |
 | `APP_BASE_URL` | 메일 링크의 앱 주소 | 기본 `http://localhost:3000` |
 | `LEGAL_HOLD_SECRET` | 보존 기록의 대체 키 비밀 | **로테이션 금지** — 바꾸면 과거 보존 기록과의 연결이 끊긴다 |
 
@@ -54,7 +54,7 @@ Redis가 죽으면 속도 제한은 통과 쪽으로 열리고(저장소 장애�
 
 회고 리마인드와 크레딧 만료 고지가 이메일로 나간다(ADR-0014). 경로는 **chofam `/api/mail`**이다(IR-9 ③). 개발에서 `CHOFAM_MAIL_URL`이 없으면 발송 사실만 로그에 남고 **사용자에게 닿지 않는다** — production에서는 그 경로로 떨어지지 않는다.
 
-**본문에 결정 내용이 들어가지 않는다.** 메일함은 우리가 지킬 수 없는 곳이므로 "확인할 것이 있습니다"까지만 보낸다. 템플릿을 고칠 때 이 규칙을 깨지 않는지 본다.
+**본문에 결정 내용이 들어가지 않는다.** 메일함은 우리가 지킬 수 없는 곳이므로 "확인할 것이 있습니다"까지만 보낸다. **문면은 chofam `mail_templates`에 있고**(`ethos_review_due`·`ethos_credit_expiring`·`ethos_export_ready`), ethos가 넘기는 것은 `link` 하나다 — 템플릿이 그 밖의 값을 요구하면 이 규칙이 깨진다.
 
 반송·스팸 처리는 아직 없다. 발송 실패는 배치 로그에만 남는다.
 

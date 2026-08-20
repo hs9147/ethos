@@ -11,6 +11,12 @@
  *
  * 본문에 결정 내용을 넣지 않는다. 메일함은 우리가 지킬 수 없는 곳이므로
  * "확인할 것이 있습니다"까지만 보내고 나머지는 앱에서 보게 한다.
+ *
+ * **문면은 여기 없다.** chofam 메일 API는 `templateKey`만 받는다 — 제목·본문을 실어
+ * 보내는 경로가 아예 없다(`mailService.dispatch`). 그래서 제목과 본문은 chofam
+ * `mail_templates`가 갖고, 이쪽이 넘기는 것은 `link` 하나뿐이다. **"본문에 결정 내용을
+ * 넣지 않는다"는 이제 두 저장소가 함께 지킨다** — ethos는 `ref`를 싣지 않는 것으로,
+ * chofam은 템플릿이 `link` 밖의 값을 요구하지 않는 것으로.
  */
 import type { CoreDb } from '../db/db.service.js';
 import type { FieldCrypto } from '../crypto/field-crypto.js';
@@ -20,32 +26,20 @@ import type { Notification, NotificationKind, Notifier } from './notifier.js';
 const TIMEOUT_MS = 10_000;
 
 export interface MailOptions {
-  /** chofam 메일 API 주소. */
+  /** chofam 메일 API 주소. 발송은 그 아래 `/send`다. */
   url: string;
   /** 앱 주소. 메일에 넣을 링크를 만든다. */
   appBaseUrl: string;
-  /** 있으면 `Authorization: Bearer`로 붙는다. */
-  token?: string;
+  /** `x-api-key`로 붙는다. chofam `MAIL_API_KEYS`에 등재된 값이라야 한다. */
+  apiKey?: string;
   fetchImpl?: typeof fetch;
 }
 
-/** 종류별 제목과 본문. 결정 제목·금액 같은 상세는 넣지 않는다. */
-const MESSAGES: Record<NotificationKind, { subject: string; body: (link: string) => string }> = {
-  review_due: {
-    subject: '[Ethos] 돌아볼 결정이 있습니다',
-    body: (link) =>
-      '회고일이 된 결정이 있습니다. 1분이면 충분합니다.\n\n' +
-      `${link}\n\n` +
-      '결과가 아니라 그때의 판단을 돌아봅니다.',
-  },
-  credit_expiring: {
-    subject: '[Ethos] 곧 만료되는 크레딧이 있습니다',
-    body: (link) => `30일 안에 만료되는 크레딧이 있습니다.\n\n${link}`,
-  },
-  export_ready: {
-    subject: '[Ethos] 내보내기가 준비되었습니다',
-    body: (link) => `요청하신 내보내기가 준비되었습니다. 7일 뒤 사라집니다.\n\n${link}`,
-  },
+/** 종류별 chofam 템플릿. 문면은 chofam `mail_templates`에 있다. */
+const TEMPLATE_KEYS: Record<NotificationKind, string> = {
+  review_due: 'ethos_review_due',
+  credit_expiring: 'ethos_credit_expiring',
+  export_ready: 'ethos_export_ready',
 };
 
 const LINK_PATHS: Record<NotificationKind, string> = {
@@ -72,19 +66,19 @@ export class ChofamMailNotifier implements Notifier {
     // 배치가 실패로 끝나면 나머지 사용자의 알림까지 막힌다.
     if (!address) return;
 
-    const message = MESSAGES[notification.kind];
     const link = `${this.options.appBaseUrl}${LINK_PATHS[notification.kind]}`;
 
-    const response = await this.fetchImpl(this.options.url, {
+    const response = await this.fetchImpl(`${this.options.url}/send`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        ...(this.options.token ? { authorization: `Bearer ${this.options.token}` } : {}),
+        ...(this.options.apiKey ? { 'x-api-key': this.options.apiKey } : {}),
       },
       body: JSON.stringify({
         to: address,
-        subject: message.subject,
-        text: message.body(link),
+        templateKey: TEMPLATE_KEYS[notification.kind],
+        location: 'ko',
+        dynamicData: { link },
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
