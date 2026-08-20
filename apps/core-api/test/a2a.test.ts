@@ -264,6 +264,28 @@ describe('원장 경계 (IR-9 ①)', () => {
     expect(rows[0].payer).toBe('society');
   });
 
+  /**
+   * **이름은 혼자 정하지 않는다** (IR-9 갱신 ②). society가 `*.chofam.ans`에서 등재
+   * 이름으로 옮기는 중이고 그 시점은 ethos가 정하지 않는다. 코드에 박아 두면
+   * **맞추는 일이 배포가 되고**, 갈린 동안 society는 가격표에서 값을 찾지 못한다.
+   */
+  it('agentRef를 설정으로 맞출 수 있다', async () => {
+    const previous = process.env.SOCIETY_AGENT_REF;
+    process.env.SOCIETY_AGENT_REF = 'ethos.chofam.ans';
+    try {
+      const who = await caller();
+      await withLedger().open(
+        { ...who, issuer: 'https://dex.test', subject: 'sub-3' },
+        `msg-${randomUUID()}`,
+        '이름 이관 중',
+      );
+      expect(asked.at(-1)).toMatchObject({ agentRef: 'ethos.chofam.ans' });
+    } finally {
+      if (previous) process.env.SOCIETY_AGENT_REF = previous;
+      else delete process.env.SOCIETY_AGENT_REF;
+    }
+  });
+
   it('앱 경로는 그대로 로컬 크레딧에서 빠진다', async () => {
     const { userId, tenantId } = await caller();
     const before = await credits.getBalance(userId);

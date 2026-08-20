@@ -28,6 +28,7 @@
 | `REDIS_URL` | 비기억 버퍼·속도 제한 카운터 | 없으면 인메모리로 떨어진다. **production에서는 필수** (ADR-0013) |
 | `SOCIETY_LEDGER_URL` | A2A로 불린 세션의 차감이 가는 곳 | 없으면 **A2A도 로컬 원장**에서 뺀다(IR-9 ①). 자체 앱 경로는 언제나 로컬이다 |
 | `SOCIETY_LEDGER_TOKEN` | 있으면 `Authorization: Bearer` | 서비스 신원(`B5`의 서비스 계정 축) |
+| `SOCIETY_AGENT_REF` | society가 가격표를 고르는 키 | 비우면 카드의 등재 이름. **이름 이관 시점을 society와 맞춘다** — 갈린 동안 society가 값을 찾지 못한다 |
 | `CHOFAM_MAIL_URL` | chofam 메일 API 주소 | **개발에서 없으면 로그만 남긴다** — 진짜 사용자에게 나가지 않게 한다. **production에서는 없어도 알려진 주소로 나간다**(IR-9 ③) |
 | `CHOFAM_MAIL_TOKEN` | 있으면 `Authorization: Bearer` | 메일 API가 요구하면 |
 | `APP_BASE_URL` | 메일 링크의 앱 주소 | 기본 `http://localhost:3000` |

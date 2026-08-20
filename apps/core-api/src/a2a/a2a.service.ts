@@ -139,6 +139,20 @@ export class A2aService {
 }
 
 /**
+ * society가 가격표를 고르는 키. **혼자 정하지 않는다** (IR-9 갱신 ②).
+ *
+ * society가 `*.chofam.ans`에서 등재 이름으로 옮기는 중이고, **지금 넘기기 시작하면
+ * 옛 이름을, 옮긴 뒤면 등재 이름을 써야 한다.** 그 시점은 ethos가 정하는 것이 아니므로
+ * 설정으로 둔다 — 기본값은 카드에 실린 등재 이름(`ethos.decision.v1`)이다.
+ *
+ * **코드에 박아 두면 맞추는 일이 배포가 된다.** 이름이 갈린 동안 society는 가격표에서
+ * 값을 찾지 못하고, 그때 실패하는 것은 사용자의 세션이다.
+ */
+function agentRef(): string {
+  return process.env.SOCIETY_AGENT_REF ?? ANS_NAME;
+}
+
+/**
  * **에이전트로 불린 몫은 society 원장에서 빠진다** (IR-9 ①). 자체 앱 경로는 이 함수를
  * 거치지 않으므로 종전대로 로컬 크레딧이다 — 주관자가 그은 경계가 이 갈림이다.
  *
@@ -151,8 +165,7 @@ function payerOf(caller: { issuer?: string; subject?: string }): Payer {
     kind: 'society',
     issuer: caller.issuer,
     subject: caller.subject,
-    // 어느 에이전트의 값을 매길지 society가 고르는 키다. 카드에 실린 이름 그대로 쓴다.
-    agentRef: ANS_NAME,
+    agentRef: agentRef(),
   };
 }
 
