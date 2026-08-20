@@ -845,3 +845,53 @@ apps/core-api/src/notifications/notifier.ts:51   const url = process.env.SMTP_UR
 **society `IR-11`이 `*.chofam.ans` → 등재 이름으로 옮긴다.** ethos 쪽 코드는 그 이름을 읽지 않으므로 **바뀌는 것이 없다** — 다만 **①에서 `agentRef`를 넘길 때 어느 이름을 쓸지는 society가 정한 것을 따른다.**
 
 > **지금 넘기기 시작하면 `*.chofam.ans`를, 옮긴 뒤면 `ethos.decision.v1`을 쓴다.** **society와 맞추는 것이 ①의 일부다** — 혼자 정하지 않는다.
+
+---
+
+## IR-9 ③ 정정 — 계약이 chofam의 것과 셋이 달랐다 (2026-08-20)
+
+**자체 SMTP를 걷어낸 것은 맞다. 그런데 나가는 쪽이 chofam 메일 API가 받는 모양이 아니었다** — 그대로 두면 `SMTP_URL`은 사라지고 **메일은 한 통도 나가지 않는다.**
+
+| | 보내던 것 | chofam이 받는 것 | 결과 |
+|---|---|---|---|
+| **경로** | `POST /api/mail` | `POST /api/mail/**send**` (`routes/mail.js:15`) | **404** |
+| **인증** | `Authorization: Bearer` | **`x-api-key`** (`middleware/apiKeyAuth.js`가 읽는 헤더는 이것 하나) | **401** `invalid_api_key` |
+| **본문** | `{ to, subject, text }` | `{ to, templateKey, location, dynamicData }` (`mailService.dispatch`) | **400** `templateKey_required` |
+
+**셋 다 고쳤다.** 구조·시간제한·오류 처리(주소를 오류에 싣지 않는다)·production 기본값은 그대로 두었다.
+
+### 시험이 통과하고 있었다 — 그것이 요점이다
+
+**시험이 띄운 서버가 무엇이든 200으로 받았다.** 실제 HTTP 서버를 띄운 것은 옳았지만, **그 서버가 상대의 계약을 모르면 "우리가 보내는 모양을 우리가 확인"할 뿐이다.** 이제 경로·`x-api-key`·`templateKey`를 시험이 본다.
+
+> **`§48`의 계열이다** — 코드에는 있는데 도달하지 않는 상태. 거기서는 옛 이미지였고, 여기서는 **상대가 받지 않는 모양**이었다.
+
+### 문면이 chofam으로 옮겨간다
+
+chofam 메일 API에 제목·본문을 실어 보내는 경로가 **없다.** 그래서 `MESSAGES`가 `TEMPLATE_KEYS`가 됐다.
+
+| 알림 | `templateKey` | `dynamicData` |
+|---|---|---|
+| 회고 리마인드 | `ethos_review_due` | `{ link: {APP_BASE_URL}/decisions }` |
+| 크레딧 만료 | `ethos_credit_expiring` | `{ link: …/credits }` |
+| 내보내기 준비 | `ethos_export_ready` | `{ link: …/settings/data }` |
+
+**ADR-0014의 *"본문에 결정 내용을 넣지 않는다"*가 이제 두 저장소가 함께 지키는 규칙이다** — ethos는 `ref`를 싣지 않는 것으로, chofam은 템플릿이 `link` 밖의 값을 요구하지 않는 것으로.
+
+### 키를 production 필수로 올렸다
+
+`CHOFAM_MAIL_TOKEN` → **`CHOFAM_MAIL_API_KEY`**, 그리고 **없으면 production 기동을 거부한다.**
+
+**«설정을 잊을 수 있으면 안 된다»가 주소에만 걸려 있었다.** 알려진 주소로 나가더라도 키가 없으면 chofam이 전부 401로 거절한다 — 주소만 챙기고 키를 잊으면 그 원칙이 반만 지켜진다. **매 발송이 실패하는 것보다 기동에서 멈추는 편이 빨리 드러난다.**
+
+### 검증
+
+```
+notifier.test.ts  12/12   경로·x-api-key·templateKey·link·탈퇴/부재·거절·주소 비노출·키 없는 production
+core-api 전체    415/415   (redis 11 skip)
+```
+
+### 총괄에게 — chofam 쪽 등재가 남았다
+
+**코드가 맞아도 템플릿 셋이 chofam `mail_templates`에 없으면 `mail_template_not_found`로 던진다.** [업무지시서 §49.2](https://github.com/hs9147/chofam/blob/main/docs/work-orders.md)에 몫으로 적혀 있다 — 템플릿 등재 + `MAIL_API_KEYS`에 ethos 키 발급.
+

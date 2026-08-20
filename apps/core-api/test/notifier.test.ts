@@ -17,8 +17,9 @@ import { LogNotifier, createNotifier } from '../src/notifications/notifier.js';
 import { closeAll, core, createUser, crypto } from './helpers.js';
 
 interface Received {
-  auth?: string;
-  body: { to: string; subject: string; text: string };
+  path: string;
+  apiKey?: string;
+  body: { to: string; templateKey: string; location: string; dynamicData: { link: string } };
 }
 
 const received: Received[] = [];
@@ -32,7 +33,11 @@ beforeAll(async () => {
     let raw = '';
     req.on('data', (chunk: Buffer) => (raw += chunk.toString('utf8')));
     req.on('end', () => {
-      received.push({ auth: req.headers.authorization, body: JSON.parse(raw) });
+      received.push({
+        path: req.url ?? '',
+        apiKey: req.headers['x-api-key'] as string | undefined,
+        body: JSON.parse(raw),
+      });
       const status = nextStatus;
       nextStatus = 200;
       res.writeHead(status, { 'content-type': 'application/json' });
@@ -48,9 +53,9 @@ afterAll(async () => {
   await closeAll();
 });
 
-function notifier(token?: string) {
+function notifier(apiKey?: string) {
   return new ChofamMailNotifier(
-    { url, appBaseUrl: 'https://app.ethos.test', token },
+    { url, appBaseUrl: 'https://app.ethos.test', apiKey },
     core,
     crypto,
   );
@@ -76,8 +81,9 @@ describe('메일 발송', () => {
     await notifier().send({ userId, kind: 'review_due', ref: 'case-1' });
 
     expect(received).toHaveLength(before + 1);
+    expect(last().path).toBe('/api/mail/send');
     expect(last().body.to).toBe(email);
-    expect(last().body.subject).toContain('Ethos');
+    expect(last().body.templateKey).toBe('ethos_review_due');
   });
 
   it('본문에 결정 내용이 들어가지 않는다', async () => {
@@ -94,17 +100,18 @@ describe('메일 발송', () => {
 
     await notifier().send({ userId, kind: 'credit_expiring' });
 
-    expect(last().body.text).toContain('https://app.ethos.test/credits');
+    expect(last().body.dynamicData.link).toBe('https://app.ethos.test/credits');
   });
 
-  it('토큰이 있으면 Bearer로 붙고, 없으면 붙지 않는다', async () => {
+  it('키가 있으면 x-api-key로 붙는다', async () => {
+    // chofam `requireApiKey`가 읽는 헤더는 이것 하나다. Bearer는 401로 떨어진다.
     const { userId } = await userWithEmail();
 
-    await notifier('mail-token').send({ userId, kind: 'review_due' });
-    expect(last().auth).toBe('Bearer mail-token');
+    await notifier('ethos-mail-key').send({ userId, kind: 'review_due' });
+    expect(last().apiKey).toBe('ethos-mail-key');
 
     await notifier().send({ userId, kind: 'review_due' });
-    expect(last().auth).toBeUndefined();
+    expect(last().apiKey).toBeUndefined();
   });
 
   it('탈퇴한 계정에는 보내지 않는다', async () => {
@@ -183,7 +190,7 @@ describe('채널 선택', () => {
   });
 
   it('주소를 명시하면 메일 채널이다', () => {
-    swap({ CHOFAM_MAIL_URL: url, NODE_ENV: 'test' }, () => {
+    swap({ CHOFAM_MAIL_URL: url, CHOFAM_MAIL_API_KEY: 'ethos-mail-key', NODE_ENV: 'test' }, () => {
       expect(createNotifier(core, crypto).channel).toBe('email');
     });
   });
@@ -193,8 +200,18 @@ describe('채널 선택', () => {
    * 리마인드가 나간 것처럼 보이는데 아무에게도 닿지 않는다.
    */
   it('production에서는 주소가 없어도 로그 채널로 떨어지지 않는다', () => {
-    swap({ CHOFAM_MAIL_URL: undefined, NODE_ENV: 'production' }, () => {
-      expect(createNotifier(core, crypto).channel).toBe('email');
+    swap(
+      { CHOFAM_MAIL_URL: undefined, CHOFAM_MAIL_API_KEY: 'ethos-mail-key', NODE_ENV: 'production' },
+      () => {
+        expect(createNotifier(core, crypto).channel).toBe('email');
+      },
+    );
+  });
+
+  /** 주소만 챙기고 키를 잊으면 chofam이 모든 요청을 401로 거절한다. */
+  it('production에서 키가 없으면 기동을 거부한다', () => {
+    swap({ CHOFAM_MAIL_URL: url, CHOFAM_MAIL_API_KEY: undefined, NODE_ENV: 'production' }, () => {
+      expect(() => createNotifier(core, crypto)).toThrow(/CHOFAM_MAIL_API_KEY/);
     });
   });
 });
