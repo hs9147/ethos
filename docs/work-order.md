@@ -734,3 +734,40 @@ deploy/.env.deploy.example:16  APP_DB_PASSWORD=
 **slime이 메뉴를 어떻게 표현할지 정하면**(slime IR-10 ②) **`MyData`가 그 안에 담기는지 ethos가 확인한다.** 담기지 않으면 그 사실을 적는다 — **권리를 제공하는 자리가 껍데기 바깥에 남는 것은 결함이 아니라 결정이어야 한다.**
 
 **지금 할 것은 없다.** slime이 정하기 전이다.
+
+### IR-9 추가 — 발급자 확정. **ethos가 본이다** (2026-08-20)
+
+> **주관자 확정:** *"최적안 진행"* — `B5` = **Identity Platform** · `ADR-1` 축 가 = **안 A**
+> **정본:** [업무지시서 §47](https://github.com/hs9147/chofam/blob/main/docs/work-orders.md)
+
+### ethos에 요구되는 작업이 없다 — 그리고 그 이유가 값이다
+
+**총괄이 검증자 넷을 실측했다. ethos만 표준이다.**
+
+```
+apps/core-api/src/auth/oidc.verifier.ts:136-144
+  발급자 URL만 알고 시작 → /.well-known/openid-configuration → jwks_uri → 키
+```
+
+| 저장소 | 어떻게 찾나 | |
+|---|---|---|
+| **ethos** | **디스커버리 → `jwks_uri`** | ✅ **본으로 지정됐다** |
+| a_guild | `OIDC_JWKS_URL` 설정 + `jose` | 🟡 된다 (값을 손으로 맞춘다) |
+| society | `${issuer}/keys` — 경로를 지어냄 | ⛔ **깨진다** |
+| afo | 정적 JWKS | ⛔ **낡는다** |
+
+**society·afo 지시가 ethos `oidc.verifier.ts`를 본으로 지목했다** — 디스커버리 1회, `jwks_uri` 캐시, 키 캐시와 재조회 간격이 따로.
+
+> **`INFRA-11` §4에서 ethos가 `UPSTREAM_UNAVAILABLE`로 떨어졌던 그 자리가 이것의 반대편이었다** — 발급자에 표지가 없어 **표준 검증자가 길을 잃었다.** ethos가 표준이었기 때문에 **발급자의 결함이 드러났다.** 지어낸 경로를 썼으면 그때 통과하고 지금 깨졌을 것이다.
+
+### 확인만 한다
+
+| # | | |
+|---|---|---|
+| ① | **Identity Platform의 디스커버리 문서를 실제로 읽는지 `INFRA-5`에서 확인** | 코드는 바뀌지 않는다. **되는지 보는 것이 전부다** |
+
+### 안 A 확정 — ethos에 미치는 것
+
+**society가 slime `core`를 안는다.** ethos는 **파티 경로에서 지금 그대로 `delegated`로 불린다**(`gateway.ts:63`). **바뀌는 것이 없다.**
+
+**IR-9의 나머지도 그대로다** — `(에이전트, mode)` 표(society) 뒤에 A2A 차감 이관, 그리고 메일 통일(지금 가능).
