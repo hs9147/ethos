@@ -2,7 +2,7 @@
  * 알림 경계.
  *
  * 회고 리마인드·크레딧 만료 예고처럼 사용자에게 나가는 메시지의 출구다.
- * `SMTP_URL`이 있으면 이메일로 나가고, 없으면 기록만 남긴다.
+ * 메일은 **chofam `/api/mail`로 통일한다**(IR-9 ③) — 자체 SMTP는 걷어냈다.
  *
  * 알림 본문에 결정 내용을 넣지 않는다 — 메일함은 우리가 지킬 수 없는 곳이다.
  * "회고할 결정이 있습니다" 수준까지만 보내고 나머지는 앱에서 보게 한다.
@@ -10,7 +10,7 @@
 
 import type { CoreDb } from '../db/db.service.js';
 import type { FieldCrypto } from '../crypto/field-crypto.js';
-import { SmtpNotifier } from './smtp.notifier.js';
+import { ChofamMailNotifier } from './mail.notifier.js';
 
 export type NotificationKind = 'review_due' | 'credit_expiring' | 'export_ready';
 
@@ -39,28 +39,32 @@ export class LogNotifier implements Notifier {
   }
 }
 
+/** 메일 API의 알려진 주소. mentor가 쓰는 기본값과 같다. */
+export const CHOFAM_MAIL_URL = 'https://cho-fam.com/api/mail';
+
 /**
  * 환경에 맞는 알림 채널을 고른다.
  *
- * `SMTP_URL`이 없으면 `LogNotifier`다 — 개발에서 메일 서버를 강제하지 않기 위해서다.
- * **production에서는 거부한다.** 로그만 남기는 채널로 운영에 올라가면 리마인드가
- * 나간 것처럼 보이는데 아무에게도 닿지 않고, 회고 완료율이 낮은 이유를 엉뚱한 데서
- * 찾게 된다.
+ * **기본값이 환경에 따라 다르다.** 이유가 서로 반대라서 그렇다.
+ *
+ * - **production은 주소를 잊을 수 있으면 안 된다.** 설정을 빠뜨렸다고 리마인드가
+ *   사라지는 편보다 알려진 주소로 나가는 편이 낫다. `LogNotifier`로는 절대 떨어지지
+ *   않는다 — 로그만 남는 채널은 **나간 것처럼 보이는데 아무에게도 닿지 않는다.**
+ * - **개발은 진짜로 보내면 안 된다.** 그래서 주소를 명시하지 않으면 `LogNotifier`다.
+ *   `SMTP_URL` 시절의 이유가 그대로 성립한다 — 다만 이제 위험이 "메일 서버를
+ *   띄워야 한다"가 아니라 **"진짜 사용자에게 나간다"**이므로 더 지켜야 한다.
  */
 export function createNotifier(db: CoreDb, crypto: FieldCrypto): Notifier {
-  const url = process.env.SMTP_URL;
-  if (!url) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('SMTP_URL is required in production (LogNotifier는 사용자에게 닿지 않는다)');
-    }
-    return new LogNotifier();
-  }
+  const configured = process.env.CHOFAM_MAIL_URL;
+  const isProduction = process.env.NODE_ENV === 'production';
 
-  return new SmtpNotifier(
+  if (!configured && !isProduction) return new LogNotifier();
+
+  return new ChofamMailNotifier(
     {
-      url,
-      from: process.env.MAIL_FROM ?? 'Ethos <no-reply@ethos.local>',
+      url: configured ?? CHOFAM_MAIL_URL,
       appBaseUrl: process.env.APP_BASE_URL ?? 'http://localhost:3000',
+      token: process.env.CHOFAM_MAIL_TOKEN,
     },
     db,
     crypto,

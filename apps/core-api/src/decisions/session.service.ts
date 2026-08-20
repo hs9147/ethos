@@ -14,11 +14,21 @@ import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
 import { FieldCrypto, FieldCryptoToken } from '../crypto/field-crypto.js';
 import { CreditService, SESSION_MODES, type SessionMode } from '../credits/credit.service.js';
+import { SocietyLedgerToken, type SocietyLedger, type SocietyPayer } from '../credits/society.ledger.js';
 import { QuestionService, type Issued, type QuestionGenerator } from '../questions/question.service.js';
 import { deserialize, halt, serialize, type FsmState } from '../questions/fsm.js';
 import { RuleSafetyClassifier, type SafetyClassifier } from '../safety/safety.classifier.js';
 import { MemoryService } from '../memory/memory.service.js';
 import { EphemeralStoreToken, type EphemeralStore } from './ephemeral.buffer.js';
+
+/**
+ * 이 세션의 차감이 어느 원장에서 일어나는가 (IR-9 ①).
+ *
+ * 주관자가 그은 경계다 — **에이전트로 불린 몫만 society로 가고 자체 앱 크레딧은
+ * 여기 남는다.** `L-1`이 차감 지점을 하나로 좁혀 두었으므로 **가르는 자리도 하나**이고,
+ * 그 자리가 `start()`다.
+ */
+export type Payer = { kind: 'local' } | ({ kind: 'society' } & SocietyPayer);
 
 /** FSM의 시작 단계. 안전 확인이 언제나 첫 관문이다 (ADR-0004). */
 export const INITIAL_STAGE = 'safety_check';
@@ -58,6 +68,11 @@ export class SessionService {
     private readonly safety: SafetyClassifier = new RuleSafetyClassifier(),
     /** LLM 어댑터는 M3-02에서 주입된다. 없으면 폴백 질문으로 대화가 굴러간다. */
     private readonly generator?: QuestionGenerator,
+    /**
+     * society 원장 (IR-9 ①). **설정이 없으면 `null`이고 그때는 전부 로컬이다** —
+     * 새 인자를 뒤에 두는 것은 기존 호출부를 건드리지 않기 위해서다.
+     */
+    @Inject(SocietyLedgerToken) private readonly society: SocietyLedger | null = null,
   ) {}
 
   /**
@@ -71,6 +86,7 @@ export class SessionService {
     caseId: string,
     mode: SessionMode,
     idempotencyKey: string,
+    payer: Payer = { kind: 'local' },
   ): Promise<StartedSession> {
     const { rows: cases } = await this.db.query<{ tenant_id: string; retention_mode: string }>(
       `SELECT tenant_id, retention_mode FROM decision_cases
@@ -85,11 +101,18 @@ export class SessionService {
     if (!(SESSION_MODES as readonly string[]).includes(mode)) {
       throw new ApiError('VALIDATION_FAILED', '알 수 없는 대화 모드입니다.');
     }
-    const charge = await this.credits.consume(userId, mode, {
-      reason: `session start (${mode})`,
-      sessionId,
-      idempotencyKey,
-    });
+    // **차감 지점은 여전히 하나다**(`L-1`). 갈리는 것은 지점이 아니라 원장이다.
+    const charge =
+      payer.kind === 'society' && this.society
+        ? {
+            ...(await this.society.consume(payer, mode, { sessionId, idempotencyKey })),
+            sessionId,
+          }
+        : await this.credits.consume(userId, mode, {
+            reason: `session start (${mode})`,
+            sessionId,
+            idempotencyKey,
+          });
 
     // 같은 멱등 키로 다시 들어온 요청이다. 여기서 새 세션을 만들면 원장은 지켜지고
     // 자원만 새어 나간다 — 한 번 결제한 뒤 헤더만 재전송하면 세션이 무한해진다.
@@ -99,8 +122,8 @@ export class SessionService {
     try {
       await this.db.query(
         `INSERT INTO conversation_sessions
-           (id, case_id, tenant_id, user_id, mode, retention_mode, fsm_state)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+           (id, case_id, tenant_id, user_id, mode, retention_mode, fsm_state, payer)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [
           sessionId,
           caseId,
@@ -109,13 +132,15 @@ export class SessionService {
           mode,
           cases[0].retention_mode,
           serialize(this.questions.start(mode)),
+          this.ledgerOf(payer),
         ],
       );
     } catch (err) {
-      // 세션을 못 만들었으면 차감이 남아서는 안 된다.
-      await this.credits
-        .refundSession(userId, sessionId, 'session creation failed')
-        .catch(() => undefined);
+      // 세션을 못 만들었으면 차감이 남아서는 안 된다. **차감한 원장으로 되돌린다** —
+      // 세션 행이 없으니 여기서는 `payer`가 유일한 근거다.
+      await this.refundTo(this.ledgerOf(payer), userId, sessionId, 'session creation failed').catch(
+        () => undefined,
+      );
       throw err;
     }
 
@@ -343,7 +368,7 @@ export class SessionService {
     riskKind: string,
     riskLevel: 'limit_mode' | 'halt_and_refer',
   ): Promise<{ refunded_balance: number }> {
-    await this.load(sessionId, userId);
+    const session = await this.load(sessionId, userId);
 
     await this.db.query(
       `INSERT INTO safety_events (session_id, risk_kind, risk_level, action_taken)
@@ -379,7 +404,13 @@ export class SessionService {
     }
 
     await this.ephemeral.purge(sessionId);
-    const balance = await this.credits.refundSession(userId, sessionId, 'safety halt refund');
+    // **차감한 원장으로 되돌린다.** 경로는 여기 남아 있지 않고 세션 행이 그것을 안다.
+    const balance = await this.refundTo(
+      session.payer,
+      userId,
+      sessionId,
+      'safety halt refund',
+    );
     return { refunded_balance: balance };
   }
 
@@ -525,6 +556,31 @@ export class SessionService {
     };
   }
 
+  /** 세션 행에 적히는 값. `Payer`는 신원까지 들지만 표에 남는 것은 어느 원장인가뿐이다. */
+  private ledgerOf(payer: Payer): 'local' | 'society' {
+    return payer.kind === 'society' && this.society ? 'society' : 'local';
+  }
+
+  /**
+   * 차감한 원장으로 되돌린다.
+   *
+   * **society 환원은 세션 id만 보낸다**(5차 답변 `E④`) — 금액을 받는 API를 만들지
+   * 않는다. 빠져나간 lot 그대로 되돌려야 만료일이 어긋나지 않고, 그 정보는 원장이 갖고 있다.
+   * 잔액은 그때 여기서 알 수 없으므로 `0`이다 — **알지 못하는 값을 지어내지 않는다.**
+   */
+  private async refundTo(
+    ledger: 'local' | 'society',
+    userId: string,
+    sessionId: string,
+    reason: string,
+  ): Promise<number> {
+    if (ledger === 'local' || !this.society) {
+      return this.credits.refundSession(userId, sessionId, reason);
+    }
+    await this.society.refundSession(sessionId, reason);
+    return 0;
+  }
+
   private async load(sessionId: string, userId: string) {
     const { rows } = await this.db.query<{
       id: string;
@@ -533,8 +589,9 @@ export class SessionService {
       retention_mode: 'standard' | 'ephemeral';
       fsm_state: string;
       ended_at: Date | null;
+      payer: 'local' | 'society';
     }>(
-      `SELECT id, case_id, mode, retention_mode, fsm_state, ended_at
+      `SELECT id, case_id, mode, retention_mode, fsm_state, ended_at, payer
          FROM conversation_sessions WHERE id = $1 AND user_id = $2`,
       [sessionId, userId],
     );

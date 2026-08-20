@@ -174,7 +174,7 @@ export class AuthService {
   async resolveBearer(
     verifier: BearerVerifier,
     token: string,
-  ): Promise<{ userId: string; tenantId: string }> {
+  ): Promise<{ userId: string; tenantId: string; issuer: string; subject: string }> {
     const { provider, subject } = await verifier.verifyBearer(token);
 
     const { rows } = await this.db.query<{ user_id: string; tenant_id: string }>(
@@ -188,7 +188,14 @@ export class AuthService {
     // 검증은 통과했지만 우리가 모르는 사람이다. 사유는 구분하지 않는다.
     if (rows.length === 0) throw new ApiError('UNAUTHENTICATED', '인증에 실패했습니다.');
 
-    return { userId: rows[0].user_id, tenantId: rows[0].tenant_id };
+    // **신원을 함께 돌려준다.** society 원장은 `party_id`가 아니라 `(issuer, subject)`로
+    // 사람을 찾는다(IR-9 ①) — 여기서 버리면 A2A가 그 값을 다시 구할 자리가 없다.
+    return {
+      userId: rows[0].user_id,
+      tenantId: rows[0].tenant_id,
+      issuer: provider,
+      subject,
+    };
   }
 
   /**

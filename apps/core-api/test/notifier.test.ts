@@ -1,44 +1,46 @@
 /**
- * 이메일 알림 검증.
+ * 메일 알림 검증 (IR-9 ③ — chofam `/api/mail`).
  *
- * **실제 SMTP 서버를 띄워 확인한다.** 전송 객체를 흉내 내면 "보냈다고 주장하는지"만
- * 확인하게 되는데, 지금 고치려는 부채가 바로 그것이다 — 발송 사실만 기록하고
- * 아무에게도 닿지 않던 상태.
+ * **실제 HTTP 서버를 띄워 확인한다.** `fetch`를 흉내 내면 "보냈다고 주장하는지"만
+ * 확인하게 되는데, 이 모듈이 처음에 고치려던 부채가 바로 그것이다 — 발송 사실만
+ * 기록하고 아무에게도 닿지 않던 상태.
  *
  * 함께 확인하는 성질: **본문에 결정 내용이 들어가지 않는다.** 메일함은 우리가 지킬 수
- * 없는 곳이므로 "확인할 것이 있다"까지만 나가야 한다.
+ * 없는 곳이므로 "확인할 것이 있다"까지만 나가야 한다. SMTP 판에서 지키던 것을
+ * 그대로 옮겼다 — 바뀐 것은 나가는 경로이지 나가는 내용이 아니다.
  */
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { SMTPServer } from 'smtp-server';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SmtpNotifier } from '../src/notifications/smtp.notifier.js';
+import { ChofamMailNotifier } from '../src/notifications/mail.notifier.js';
 import { LogNotifier, createNotifier } from '../src/notifications/notifier.js';
 import { closeAll, core, createUser, crypto } from './helpers.js';
 
 interface Received {
-  to: string[];
-  raw: string;
+  auth?: string;
+  body: { to: string; subject: string; text: string };
 }
 
 const received: Received[] = [];
-let server: SMTPServer;
-let port: number;
+/** 다음 요청에만 적용할 응답 상태. 실패 경로를 확인할 때 쓴다. */
+let nextStatus = 200;
+let server: Server;
+let url: string;
 
 beforeAll(async () => {
-  server = new SMTPServer({
-    authOptional: true,
-    disabledCommands: ['STARTTLS'],
-    onData(stream, session, callback: () => void) {
-      let raw = '';
-      stream.on('data', (chunk: Buffer) => (raw += chunk.toString('utf8')));
-      stream.on('end', () => {
-        received.push({ to: session.envelope.rcptTo.map((r: { address: string }) => r.address), raw });
-        callback();
-      });
-    },
+  server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk: Buffer) => (raw += chunk.toString('utf8')));
+    req.on('end', () => {
+      received.push({ auth: req.headers.authorization, body: JSON.parse(raw) });
+      const status = nextStatus;
+      nextStatus = 200;
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(status === 200 ? '{"ok":true}' : '{"error":"nope"}');
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  port = (server.server.address() as AddressInfo).port;
+  url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/mail`;
 });
 
 afterAll(async () => {
@@ -46,13 +48,9 @@ afterAll(async () => {
   await closeAll();
 });
 
-function notifier() {
-  return new SmtpNotifier(
-    {
-      url: `smtp://127.0.0.1:${port}`,
-      from: 'Ethos <no-reply@ethos.test>',
-      appBaseUrl: 'https://app.ethos.test',
-    },
+function notifier(token?: string) {
+  return new ChofamMailNotifier(
+    { url, appBaseUrl: 'https://app.ethos.test', token },
     core,
     crypto,
   );
@@ -68,7 +66,9 @@ async function userWithEmail(): Promise<{ userId: string; email: string }> {
   return { userId, email: crypto.decrypt(rows[0].email_enc) };
 }
 
-describe('이메일 발송', () => {
+const last = () => received[received.length - 1];
+
+describe('메일 발송', () => {
   it('회고 리마인드가 실제로 전달된다', async () => {
     const before = received.length;
     const { userId, email } = await userWithEmail();
@@ -76,9 +76,8 @@ describe('이메일 발송', () => {
     await notifier().send({ userId, kind: 'review_due', ref: 'case-1' });
 
     expect(received).toHaveLength(before + 1);
-    const mail = received[received.length - 1];
-    expect(mail.to).toContain(email);
-    expect(mail.raw).toContain('Ethos');
+    expect(last().body.to).toBe(email);
+    expect(last().body.subject).toContain('Ethos');
   });
 
   it('본문에 결정 내용이 들어가지 않는다', async () => {
@@ -87,7 +86,7 @@ describe('이메일 발송', () => {
     await notifier().send({ userId, kind: 'review_due', ref: '동생에게 대표를 넘길지' });
 
     // ref는 앱 안에서 열 대상일 뿐, 메일에 실려 나가면 안 된다.
-    expect(received[received.length - 1].raw).not.toContain('동생에게');
+    expect(JSON.stringify(last().body)).not.toContain('동생에게');
   });
 
   it('앱으로 돌아올 링크를 넣는다', async () => {
@@ -95,7 +94,17 @@ describe('이메일 발송', () => {
 
     await notifier().send({ userId, kind: 'credit_expiring' });
 
-    expect(decodeBody(received[received.length - 1].raw)).toContain('https://app.ethos.test/credits');
+    expect(last().body.text).toContain('https://app.ethos.test/credits');
+  });
+
+  it('토큰이 있으면 Bearer로 붙고, 없으면 붙지 않는다', async () => {
+    const { userId } = await userWithEmail();
+
+    await notifier('mail-token').send({ userId, kind: 'review_due' });
+    expect(last().auth).toBe('Bearer mail-token');
+
+    await notifier().send({ userId, kind: 'review_due' });
+    expect(last().auth).toBeUndefined();
   });
 
   it('탈퇴한 계정에는 보내지 않는다', async () => {
@@ -119,48 +128,73 @@ describe('이메일 발송', () => {
 
     expect(received).toHaveLength(before);
   });
+
+  /**
+   * **거절을 삼키지 않는다.** 없는 계정을 건너뛰는 것과 API가 거절한 것은 다르다 —
+   * 앞은 보낼 대상이 없는 것이고 뒤는 **보내야 할 것이 나가지 않은 것**이다.
+   * 조용히 넘어가면 배치는 성공으로 끝나고 리마인드만 사라진다.
+   */
+  it('메일 API가 거절하면 실패로 드러난다', async () => {
+    const { userId } = await userWithEmail();
+    nextStatus = 502;
+
+    await expect(notifier().send({ userId, kind: 'review_due' })).rejects.toThrow(
+      /메일 발송 실패 \(502\)/,
+    );
+  });
+
+  /** 오류에도 주소는 싣지 않는다. 어느 사용자인지는 `userId`로 충분하다. */
+  it('실패 메시지에 이메일 주소가 없다', async () => {
+    const { userId, email } = await userWithEmail();
+    nextStatus = 500;
+
+    const error = await notifier()
+      .send({ userId, kind: 'review_due' })
+      .catch((err: Error) => err.message);
+
+    expect(error).toContain(userId);
+    expect(error).not.toContain(email);
+  });
 });
 
 describe('채널 선택', () => {
-  it('SMTP_URL이 없으면 로그 채널이다', () => {
-    const previous = process.env.SMTP_URL;
-    delete process.env.SMTP_URL;
+  const swap = (values: Record<string, string | undefined>, run: () => void) => {
+    const saved: Record<string, string | undefined> = {};
+    for (const [key, value] of Object.entries(values)) {
+      saved[key] = process.env[key];
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
     try {
+      run();
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  };
+
+  it('개발에서 주소를 명시하지 않으면 로그 채널이다', () => {
+    // 개발에서 진짜 사용자에게 나가지 않게 한다.
+    swap({ CHOFAM_MAIL_URL: undefined, NODE_ENV: 'test' }, () => {
       expect(createNotifier(core, crypto)).toBeInstanceOf(LogNotifier);
-    } finally {
-      if (previous) process.env.SMTP_URL = previous;
-    }
+    });
   });
 
-  it('SMTP_URL이 있으면 이메일 채널이다', () => {
-    const previous = process.env.SMTP_URL;
-    process.env.SMTP_URL = `smtp://127.0.0.1:${port}`;
-    try {
+  it('주소를 명시하면 메일 채널이다', () => {
+    swap({ CHOFAM_MAIL_URL: url, NODE_ENV: 'test' }, () => {
       expect(createNotifier(core, crypto).channel).toBe('email');
-    } finally {
-      if (previous) process.env.SMTP_URL = previous;
-      else delete process.env.SMTP_URL;
-    }
+    });
   });
 
-  it('production에서 SMTP_URL이 없으면 기동을 거부한다', () => {
-    // 로그 채널로 운영에 올라가면 리마인드가 나간 것처럼 보이는데 아무에게도 닿지 않는다.
-    const env = process.env.NODE_ENV;
-    const smtp = process.env.SMTP_URL;
-    process.env.NODE_ENV = 'production';
-    delete process.env.SMTP_URL;
-    try {
-      expect(() => createNotifier(core, crypto)).toThrow(/SMTP_URL/);
-    } finally {
-      process.env.NODE_ENV = env;
-      if (smtp) process.env.SMTP_URL = smtp;
-    }
+  /**
+   * **production은 설정을 잊을 수 있으면 안 된다.** 로그 채널로 운영에 올라가면
+   * 리마인드가 나간 것처럼 보이는데 아무에게도 닿지 않는다.
+   */
+  it('production에서는 주소가 없어도 로그 채널로 떨어지지 않는다', () => {
+    swap({ CHOFAM_MAIL_URL: undefined, NODE_ENV: 'production' }, () => {
+      expect(createNotifier(core, crypto).channel).toBe('email');
+    });
   });
 });
-
-/** quoted-printable로 인코딩된 한글 본문을 되돌린다. */
-function decodeBody(raw: string): string {
-  return raw.replace(/=\r?\n/g, '').replace(/=([0-9A-F]{2})/g, (_, hex) =>
-    String.fromCharCode(parseInt(hex, 16)),
-  );
-}
