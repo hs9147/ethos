@@ -70,7 +70,7 @@ docker compose -f deploy/docker-compose.yml exec -T -e PGPASSWORD="$APP_DB_PASSW
 |---|---|
 | `KMS_KEY_NAME`·`FIELD_KEY_WRAPPED` | **기동 거부.** 개발용 공급자는 production에서 생성 자체가 막혀 있다 |
 | `REDIS_URL` | **기동 거부.** 인메모리 폴백은 다중 인스턴스에서 무너진다 |
-| `SMTP_URL` | **기동 거부.** 로그만 남는 알림은 사용자에게 닿지 않는다 |
+| `CHOFAM_MAIL_URL` | 비면 알려진 주소로 나간다. **production은 로그 채널로 떨어지지 않는다** — 로그만 남는 알림은 사용자에게 닿지 않는다 |
 | `LEGAL_HOLD_SECRET`·`EMAIL_HASH_SECRET` | 결제 보존·이메일 조회 경로가 동작하지 않는다 |
 | `ETHOS_LLM=mock` | **기동 거부.** 목업 문장을 운영에 내보내지 않는다 |
 

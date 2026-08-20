@@ -26,8 +26,8 @@
 | `FIELD_KEY_WRAPPED` | KMS가 감싼 데이터 키 | `pnpm --filter @ethos/core-api kms-wrap`이 만든다. **비밀이 아니다** — 푸는 권한이 비밀이다 |
 | `FIELD_ENCRYPTION_KEY` | 필드 암호화 데이터 키 (base64 32바이트) | **개발용이다.** 미설정 시 고정 키로 파생된다. **키를 잃으면 `_enc` 컬럼을 복구할 수 없다** (ADR-0012) |
 | `REDIS_URL` | 비기억 버퍼·속도 제한 카운터 | 없으면 인메모리로 떨어진다. **production에서는 필수** (ADR-0013) |
-| `SMTP_URL` | 알림 발송 서버 (`smtps://user:pass@host:465`) | 없으면 로그만 남긴다. **production에서는 필수** (ADR-0014) |
-| `MAIL_FROM` | 발신자 | 기본 `Ethos <no-reply@ethos.local>` |
+| `CHOFAM_MAIL_URL` | chofam 메일 API 주소 | **개발에서 없으면 로그만 남긴다** — 진짜 사용자에게 나가지 않게 한다. **production에서는 없어도 알려진 주소로 나간다**(IR-9 ③) |
+| `CHOFAM_MAIL_TOKEN` | 있으면 `Authorization: Bearer` | 메일 API가 요구하면 |
 | `APP_BASE_URL` | 메일 링크의 앱 주소 | 기본 `http://localhost:3000` |
 | `LEGAL_HOLD_SECRET` | 보존 기록의 대체 키 비밀 | **로테이션 금지** — 바꾸면 과거 보존 기록과의 연결이 끊긴다 |
 
@@ -49,7 +49,7 @@ Redis가 죽으면 속도 제한은 통과 쪽으로 열리고(저장소 장애�
 
 ### 알림
 
-회고 리마인드와 크레딧 만료 고지가 이메일로 나간다(ADR-0014). `SMTP_URL`이 없으면 발송 사실만 로그에 남고 **사용자에게 닿지 않는다** — production에서는 기동을 거부한다.
+회고 리마인드와 크레딧 만료 고지가 이메일로 나간다(ADR-0014). 경로는 **chofam `/api/mail`**이다(IR-9 ③). 개발에서 `CHOFAM_MAIL_URL`이 없으면 발송 사실만 로그에 남고 **사용자에게 닿지 않는다** — production에서는 그 경로로 떨어지지 않는다.
 
 **본문에 결정 내용이 들어가지 않는다.** 메일함은 우리가 지킬 수 없는 곳이므로 "확인할 것이 있습니다"까지만 보낸다. 템플릿을 고칠 때 이 규칙을 깨지 않는지 본다.
 
