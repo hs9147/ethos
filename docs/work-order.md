@@ -662,3 +662,52 @@ deploy/.env.deploy.example:16  APP_DB_PASSWORD=
 `rehearsal-issuer`의 production 가드가 `EXTERNAL_ISSUER` 모드까지 막아 리허설이 일회성 컨테이너에서 `NODE_ENV`를 내려 돌았다(chofam §41.4). **가드의 이유는 *"이 프로세스가 서명한 토큰으로 운영 API가 열리면 인증이 없는 것과 같다"*인데, `EXTERNAL_ISSUER`는 서명하지 않는다** — 서버를 띄우지 않고 신원만 연결한다.
 
 **가드를 좁히는 것이 맞아 보이지만 판단은 ethos 몫이다.** 좁히지 않기로 하면 그 이유를 적는다.
+
+---
+
+## IR-9 업무지시 — 경계와 메일 (2026-08-20)
+
+> **총괄:** chofam · **정본:** [society 10차 회신](https://github.com/hs9147/chofam/blob/main/docs/society-answer-10.md) · [관계도 §5](https://github.com/hs9147/chofam/blob/main/docs/ecosystem-map.md)
+
+### 주관자 확정 둘
+
+> *"mentor, afo, ethos, terra는 society를 통한 계약을 통해 사용자에게 과금, 메일 수행."*
+
+**ethos는 자체 사용자 앱을 가진 제품이면서 동시에 에이전트다**(`apps/web`). 그래서 *"사용자"*가 둘이라 총괄이 물었고, 답이 왔다.
+
+| # | 확정 |
+|---|---|
+| **①** | **경계를 긋는다** — 에이전트로 불린 몫만 society 원장으로. **자체 앱 크레딧은 남는다** |
+| **②** | **메일은 chofam `/api/mail`로 통일** — 자체 SMTP를 걷어낸다 |
+
+### 할 것 셋
+
+| # | | 완료 기준 | 언제 |
+|---|---|---|---|
+| **①** | **A2A 경로의 차감을 society `/ledger/consume`으로 돌린다.** 자체 앱 경로는 그대로 | 같은 사용자가 **앱으로 쓰면 로컬 크레딧이, society가 부르면 society 원장이** 줄어든다 | **society IR-9 ①이 선 뒤** |
+| **②** | **`SESSION_COST` 상수를 지운다** | ethos 코드에 가격이 없다 | ① 뒤 |
+| **③** | **자체 SMTP를 걷어내고 chofam `/api/mail`로 보낸다** | `SMTP_URL` 경로가 사라진다 | **지금 할 수 있다** |
+
+### ①②는 ethos가 이미 그 자리를 표시해 두었다
+
+> `credit.service.ts:33` — *"원장이 society로 가면 이 표도 함께 가고, **그때 `consume`이 원격 호출로 바뀔 뿐**."*
+
+**그 문장대로다.** 다만 **바뀌는 것은 `consume`만이 아니다** — A2A로 들어온 것과 앱에서 들어온 것을 **가르는 자리**가 필요하다. 지금은 `a2a.service.ts`가 `SessionService`를 그대로 부르고, `SessionService`가 `credits.consume`을 부른다(`session.service.ts:88`). **그 사이에 갈림이 없다.**
+
+**어디서 가를지는 ethos가 정한다.** 총괄이 요구하는 것은 결과 하나다 — **같은 세션이 두 원장에서 빠지지 않는다.**
+
+### 지금 이중으로 빠지고 있지는 않다
+
+**확인했다.** ethos `consume`은 자기 DB만 건드리고 **society `/ledger/consume`을 부르는 곳이 없다.** 문제는 이중 과금이 아니라 **같은 가격표가 두 곳에 있는 것**이다(society `ledger.ts:21`이 *"ethos `credit.service.ts`의 `SESSION_COST`를 그대로 옮긴 값"*이라고 적어 두었다).
+
+> **복제를 허용하는 기준은 "중요한가"가 아니라 "어긋나면 드러나는가"다.** society가 기각 사유에 적은 그대로다 — *"가격은 어긋나도 조용하고 돈이 잘못 빠진다."* **②가 그것을 닫는다.**
+
+### ③은 지금 된다
+
+**mentor가 이미 쓰는 경로다** — `bootstrap.ts:220-222`가 `CHOFAM_MAIL_URL`(기본 `https://cho-fam.com/api/mail`)로 보낸다. **ethos만 `notifications/notifier.ts:51`에서 자체 SMTP로 갈라져 있다.**
+
+> **`SMTP_URL`이 없으면 `LogNotifier`로 떨어지는 지금 구조는 유지할지 ethos가 정한다** — 개발에서 메일 서버를 강제하지 않으려던 것이고, 그 이유는 chofam 메일 API로 바꿔도 그대로 성립한다.
+
+### 순서
+
+**③ → (society ①) → ① → ②.** ③만 지금 독립이다.
