@@ -771,3 +771,48 @@ apps/core-api/src/auth/oidc.verifier.ts:136-144
 **society가 slime `core`를 안는다.** ethos는 **파티 경로에서 지금 그대로 `delegated`로 불린다**(`gateway.ts:63`). **바뀌는 것이 없다.**
 
 **IR-9의 나머지도 그대로다** — `(에이전트, mode)` 표(society) 뒤에 A2A 차감 이관, 그리고 메일 통일(지금 가능).
+
+### IR-9 갱신 — **①이 열렸다.** society 표가 섰다 (2026-08-20)
+
+> **총괄이 society를 열어 확인했다.** IR-9 ①의 선행이 끝났다.
+
+```
+society/migrations/023_agent_price.sql          (에이전트, mode) 가격표
+society/src/ledger.ts:197·209                   consume이 agentRef를 받는다
+```
+
+**IR-9 ①(A2A 경로의 차감을 society `/ledger/consume`으로)을 막던 것이 없어졌다.**
+
+| # | | 상태 | 완료 기준 |
+|---|---|---|---|
+| **①** | **A2A 경로 차감을 society로.** 자체 앱 경로는 그대로 | 🟢 **열렸다** | 같은 사용자가 **앱으로 쓰면 로컬 크레딧이, society가 부르면 society 원장이** 줄어든다 |
+| ② | **`SESSION_COST` 상수를 지운다** | ① 뒤 | ethos 코드에 가격이 없다 |
+| **③** | **자체 SMTP → chofam `/api/mail`** | ⬜ **아직이다** | `SMTP_URL` 경로가 사라진다 |
+
+### ①에 `agentRef`를 함께 넘긴다
+
+**society가 `consume`에 `agentRef`를 받도록 열어 두었다**(`ledger.ts:209`). **그것을 넘기지 않으면 society가 어느 에이전트인지 모르고, 가격표가 서 있어도 값을 고를 수 없다.**
+
+> **society가 `SESSION_COST`를 아직 지우지 않은 이유가 그것이다** — `ledger.ts:33`이 적었다: *"**지우는 시점은 ethos가 `agentRef`를 넘기기 시작한 뒤다.**"* **①이 society의 ②를 푼다.**
+
+### ②는 ①과 같은 커밋이 아니어도 된다
+
+**총괄 권고 — 나눠서 한다.** ①이 돌기 시작하고 **society 원장에서 차감이 실제로 찍히는 것을 본 뒤** ②를 한다. 같이 하면 **틀렸을 때 되돌릴 자리가 두 곳이 된다.**
+
+### ③이 아직 남아 있다 — 지금 할 수 있다
+
+```
+apps/core-api/src/notifications/notifier.ts:51   const url = process.env.SMTP_URL
+```
+
+**mentor가 이미 쓰는 경로다**(`bootstrap.ts:220-222` → `CHOFAM_MAIL_URL`). **①②와 아무 순서 관계가 없으므로 먼저 해도 된다.**
+
+> **`SMTP_URL`이 없을 때 `LogNotifier`로 떨어지는 구조를 유지할지는 ethos가 정한다** — 개발에서 메일 서버를 강제하지 않으려던 것이고, **그 이유는 chofam 메일 API로 바꿔도 그대로 성립한다.**
+
+### 그 밖 — 바뀐 것이 없다
+
+| | |
+|---|---|
+| **발급자 검증** | **바꿀 것이 없다.** `oidc.verifier.ts`가 표준 디스커버리이고, **society·afo가 ethos를 본으로 고쳤다** |
+| §42 ①③ | 끝났다 |
+| `INFRA-14` | ①(비밀번호 절차)이 들어갔으니 **이제 돌 수 있다** |
