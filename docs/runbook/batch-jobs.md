@@ -60,7 +60,7 @@ UPDATE credit_wallets w SET balance = l.balance, updated_at = now()
 
 ## 알림 채널
 
-`SMTP_URL`이 설정되어 있으면 이메일로 나간다(ADR-0014). 설정되지 않은 환경에서는
+chofam `/api/mail`로 나간다(ADR-0014 · IR-9 ③). 개발에서 `CHOFAM_MAIL_URL`이 없는 환경에서는
 발송 사실만 로그에 남고 **사용자에게 닿지 않는다** — 리마인드 잡이 "성공"으로 끝나도
 회고 완료율에는 영향이 없다는 뜻이다. production에서는 기동 자체가 거부되므로
 이 상태로 운영에 올라갈 수는 없다.

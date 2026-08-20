@@ -17,7 +17,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ApiError } from '../common/errors.js';
 import { DecisionService } from '../decisions/decision.service.js';
-import { SessionService } from '../decisions/session.service.js';
+import { SessionService, type Payer } from '../decisions/session.service.js';
+import { ANS_NAME } from './agent-card.controller.js';
 
 /** A2A Task 상태 중 이 표면이 내는 것. */
 export type TaskState = 'input-required' | 'completed' | 'failed';
@@ -55,7 +56,7 @@ export class A2aService {
    * 중복 차감이 난다. `messageId`는 A2A에서 클라이언트가 만들므로 첫 호출부터 있다.
    */
   async open(
-    caller: { userId: string; tenantId: string },
+    caller: { userId: string; tenantId: string; issuer?: string; subject?: string },
     messageId: string,
     topic: string,
   ): Promise<TaskResult> {
@@ -66,7 +67,13 @@ export class A2aService {
     if (replayed) return this.replayOf(replayed, caller.userId);
 
     const decision = await this.decisions.create(caller.userId, caller.tenantId, topic);
-    const started = await this.sessions.start(caller.userId, decision.id, A2A_MODE, messageId);
+    const started = await this.sessions.start(
+      caller.userId,
+      decision.id,
+      A2A_MODE,
+      messageId,
+      payerOf(caller),
+    );
     // 위 확인과 차감 사이에 같은 키가 한 번 더 들어온 경우다. 좁지만 열려 있다.
     if (started.replayed) return this.replayOf(started.session_id, caller.userId);
 
@@ -129,6 +136,24 @@ export class A2aService {
       '기준과 가정을 정리했습니다. 무엇을 하기로 할지는 사용자가 정합니다.',
     );
   }
+}
+
+/**
+ * **에이전트로 불린 몫은 society 원장에서 빠진다** (IR-9 ①). 자체 앱 경로는 이 함수를
+ * 거치지 않으므로 종전대로 로컬 크레딧이다 — 주관자가 그은 경계가 이 갈림이다.
+ *
+ * 신원이 없으면 로컬로 둔다. 대리 호출은 언제나 토큰으로 오므로 실제로는 있고,
+ * 없는 경우는 시험이 직접 부를 때뿐이다.
+ */
+function payerOf(caller: { issuer?: string; subject?: string }): Payer {
+  if (!caller.issuer || !caller.subject) return { kind: 'local' };
+  return {
+    kind: 'society',
+    issuer: caller.issuer,
+    subject: caller.subject,
+    // 어느 에이전트의 값을 매길지 society가 고르는 키다. 카드에 실린 이름 그대로 쓴다.
+    agentRef: ANS_NAME,
+  };
 }
 
 function task(
