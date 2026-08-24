@@ -10,9 +10,25 @@
 ## 띄우기
 
 ```bash
+# 처음 세우는 호스트라면 먼저 의존성을 받는다 — 아래 kms-wrap이 이것 없이는 못 돈다.
+# pnpm 신버전의 빌드 스크립트 승인 게이트(ERR_PNPM_IGNORED_BUILDS)를 --ignore-scripts로
+# 우회한다 — Dockerfile이 이미 그렇게 하는 것과 같은 이유다.
+pnpm install --ignore-scripts
+
 cp .env.deploy.example deploy/.env.deploy    # 값을 채운다
-docker compose --env-file deploy/.env.deploy -f deploy/docker-compose.yml up -d --build
 ```
+
+**ADC를 마운트할 배포라면(§비밀 아래) `-f`를 두 번 준다.** `docker compose`는 `-f`를 하나라도
+명시하면 같은 디렉터리의 `docker-compose.override.yml` 자동 병합을 **끈다** — 그래서 아래
+한 줄짜리 명령으로는 override가 **절대 적용되지 않는다.**
+
+```bash
+docker compose --env-file deploy/.env.deploy \
+  -f deploy/docker-compose.yml -f deploy/docker-compose.override.yml \
+  up -d --build
+```
+
+> 개발자 ADC가 필요 없는 배포(GCE·GKE·워크로드 아이덴티티)라면 `-f`는 하나로 충분하다.
 
 앱이 컨테이너 안에 있다. **호스트에서 DB에 붙을 수 없는 것이 정상이다** — 그게 E-2의
 완료 기준이다.
@@ -72,6 +88,8 @@ docker compose -f deploy/docker-compose.yml exec -T -e PGPASSWORD="$APP_DB_PASSW
 | `REDIS_URL` | **기동 거부.** 인메모리 폴백은 다중 인스턴스에서 무너진다 |
 | `SMTP_URL` | **기동 거부.** 로그만 남는 알림은 사용자에게 닿지 않는다 |
 | `LEGAL_HOLD_SECRET`·`EMAIL_HASH_SECRET` | 결제 보존·이메일 조회 경로가 동작하지 않는다 |
+| **`OIDC_ISSUER`·`OIDC_CLIENT_ID`·`OIDC_CLIENT_SECRET`·`OIDC_REDIRECT_URI`** | **기동 거부.** 넷 중 하나라도 비면 `DevIdentityProvider`로 떨어지고, 그것은 `NODE_ENV=production`에서 생성 자체를 거부한다(`DevIdentityProvider must not be used in production`) — 개발용 신원 확인이 운영에 새지 않게 막은 것이다. `B5`(Identity Platform) 확정 뒤의 값: `OIDC_ISSUER=https://securetoken.google.com/<프로젝트>`. `OIDC_CLIENT_SECRET`은 Identity Platform의 OIDC 흐름에서 쓰이지 않지만 값 자체는 채워야 한다(빈 문자열이 "비었다"로 잡힌다) |
+| `A2A_BASE_URL` | **카드가 나가지 않는다** — 주소를 지어내 세워 두면 ANS 프로브가 `endpoint_unreachable`을 붙이므로 비워 두는 쪽이 기본이다(`agent-card.controller.ts`). 공개 오리진이 정해지면 `https://<오리진>/a2a`를 넣는다 |
 | `ETHOS_LLM=mock` | **기동 거부.** 목업 문장을 운영에 내보내지 않는다 |
 
 ### 필드 암호화 키 — 봉투 암호화 (E-KMS)
@@ -88,6 +106,15 @@ KMS_KEY_NAME=projects/…/cryptoKeys/… pnpm --filter @ethos/core-api kms-wrap
 `GoogleAuth`가 찾는 규칙은 같다. 조직 정책이 키 발급을 막으면 개발자 ADC 마운트
 경로(`docker-compose.override.yml`)를 쓴다. 필요한 권한은 **`roles/cloudkms.cryptoKeyDecrypter`
 하나**이고, 감싸는 것은 배포자가 한 번만 하므로 운영 계정에 `Encrypter`는 주지 않는다.
+
+```yaml
+# deploy/docker-compose.override.yml — 개발자 ADC 마운트, 커밋하지 않는다(.gitignore).
+# 대상 경로가 compose 파일의 것과 같아야 한다 — compose가 그 자리를 override로 덮는다.
+services:
+  api:
+    volumes:
+      - ${HOME}/.config/gcloud/application_default_credentials.json:/run/secrets/gcp-sa.json:ro
+```
 
 **KMS의 키를 잃거나 지우면 데이터도 잃는다**(생태계 K1). 감싼 값만 백업해도 소용없다 —
 DB를 되살려도 결정 제목·대화 원문·기억 요약·이메일이 전부 해독 불가 바이트다.
@@ -155,5 +182,50 @@ evict되면 한도가 열린다.
   데이터를 넣지 않는다**가 게이트이고, 통과 기준은 복호화된 평문이 나오는 것(K2)과
   Community의 복구 시점이 Core를 앞서지 않는 것이다
 - **TLS 종단·리버스 프록시.** 앱은 `expose`만 하므로 앞단이 필요하다
-- **검증.** 이 환경에 Docker 데몬이 없어 `docker compose config`도 `build`도 돌려 보지
-  못했다. YAML 구조와 값 산술만 확인했다
+
+**검증은 `INFRA-14`(아래)가 실측으로 채웠다** — 종전에 이 절이 답하지 못하던 자리다.
+
+## `INFRA-14` 실행 기록 — 2026-08-24
+
+**빈 볼륨에서 이 문서만 보고 §띄우기부터 갔다.** Mac mini 자체 호스팅.
+
+```bash
+docker compose -f deploy/docker-compose.yml down -v
+rm -f deploy/.env.deploy deploy/docker-compose.override.yml
+```
+
+### 검증
+
+| 확인 | 결과 |
+|---|---|
+| E-2 (`psql -p 55432`) | 연결 거부 — 정상 |
+| 앱 정상 | `Nest application successfully started` · `/v1/community/today` → `404`(빈 DB에서 정상, mentor `refused`와 같은 자리) |
+| ANS 카드 | `A2A_BASE_URL`을 채운 뒤 `url` 정상, `resolve`도 그대로 `registered` |
+
+### 문서 밖 명령 다섯 — 전부 문서에 반영했다
+
+| # | 무엇 | 원인 |
+|---|---|---|
+| ① | `pnpm install --ignore-scripts` 먼저 | `node_modules` 없이는 `kms-wrap`이 `MODULE_NOT_FOUND`로 죽는다 |
+| ② | `docker-compose.override.yml`을 **직접 지어냄** | §비밀이 "쓴다"고만 하고 내용이 없었다 — mentor·society와 같은 자리 |
+| ③ | **`-f`를 두 번 명시** | §띄우기의 한 줄짜리 명령(`-f deploy/docker-compose.yml`만)은 **`docker-compose.override.yml` 자동 병합을 끈다.** 문서 그대로 따르면 ADC가 절대 안 붙는다 — `GOOGLE_APPLICATION_CREDENTIALS`가 없는 파일을 가리켜 첫 기동이 죽었다 |
+| ④ | `OIDC_ISSUER`·`OIDC_CLIENT_SECRET`·`OIDC_REDIRECT_URI`에 **실제 Identity Platform 값**을 채움 | 넷 다 비면 `DevIdentityProvider`가 `NODE_ENV=production`에서 생성을 거부한다. 필수값 표에 없었다 — `B5`가 열리기 전엔 안 보이던 자리다 |
+| ⑤ | `A2A_BASE_URL` 채움 | README에 언급이 아예 없었다. 안 채우면 카드가 안 나가는 것은 의도된 동작이지만 **그 사실이 여기 없었다** |
+
+> **③이 가장 위험하다.** 되는 줄 알고 배포하면 KMS 접근이 조용히 실패하는 게 아니라 **기동 자체가 안 된다**(크래시 루프) — 그 점에서는 안전하게 실패하지만, 원인(override 미적용)이 로그의 `GOOGLE_APPLICATION_CREDENTIALS` 오류 한 줄만 보고는 바로 드러나지 않는다.
+
+**다섯을 고쳤다. 재실행은 고친 문서로 돈다.**
+
+### 2회차 — **문서 밖 명령 0개. 합격**
+
+고친 문서로 빈 볼륨에서 다시 돌았다.
+
+| 1회차에 걸린 것 | 2회차 |
+|---|---|
+| ① `pnpm install --ignore-scripts` | §띄우기 맨 앞에 적혀 있다 |
+| ② override.yml 직접 지어냄 | §비밀의 YAML을 그대로 붙였다 |
+| ③ `-f` 하나로 override 미적용 | §띄우기가 `-f`를 두 번 준다 |
+| ④ OIDC 넷 미기재 | §비밀 표에 있다 — 값도 그대로 채웠다 |
+| ⑤ `A2A_BASE_URL` 미기재 | §비밀 표에 있다 |
+
+검증도 1회차와 같았다 — `psql -p 55432` 거부 · `Nest application successfully started` · `/v1/community/today` → `404`(정상) · 카드 `url` 정상.
