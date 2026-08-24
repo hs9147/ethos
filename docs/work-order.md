@@ -895,3 +895,15 @@ core-api 전체    415/415   (redis 11 skip)
 
 **코드가 맞아도 템플릿 셋이 chofam `mail_templates`에 없으면 `mail_template_not_found`로 던진다.** [업무지시서 §49.2](https://github.com/hs9147/chofam/blob/main/docs/work-orders.md)에 몫으로 적혀 있다 — 템플릿 등재 + `MAIL_API_KEYS`에 ethos 키 발급.
 
+
+### IR-9 확인 — **ethos는 고칠 것이 없다** (2026-08-20)
+
+> **총괄이 society `/ledger/consume` 경로를 실제로 따라가 확인했다.**
+
+**`agentRef()`가 정확했다** — `a2a.service.ts:145-152`의 주석이 처음부터 *"등재 이름을 쓴다"*로 적었고, `ANS_NAME = 'ethos.decision.v1'`을 보낸다.
+
+**깨지는 쪽은 society였다.** `registerPrice`(운영자 등재 경로)는 `agentRef`를 `participant.id`(UUID)로 다루는데, `/ledger/consume`은 그 같은 함수(`registeredPrice`)로 **ethos가 보낸 ANS 이름 문자열**을 조회한다 — `agent_price.agent_ref`가 `uuid` 컬럼이라 형이 안 맞아 죽는다.
+
+**지시가 society [IR-12](https://github.com/hs9147/society/blob/main/docs/work-order.md)로 나갔다** — 조회를 `ans_name`으로 바꾸는 한 줄. **ethos 쪽 코드·시험은 그대로 둔다.**
+
+> **`SOCIETY_AGENT_REF`를 임시로 바꿔 우회하지 않는다.** society의 조회가 고쳐지면 지금 코드가 그대로 맞는다 — 우회는 고친 뒤 되돌릴 것을 하나 더 만든다.
