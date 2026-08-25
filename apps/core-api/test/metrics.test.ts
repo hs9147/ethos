@@ -109,6 +109,23 @@ describe('습관 (ADR-0009 경계 넘기)', () => {
     expect(report.habit.first_week.numerator).toBeGreaterThanOrEqual(1);
   });
 
+  it('가입 당일에 낸 답변도 첫 주에 든다 — 창을 날짜로 재기 때문이다', async () => {
+    // 가입 시각과 **같은 날**에 낸 답변만으로 채운다. 종전에는 `answered_on`이
+    // `::date`(자정)이고 가입은 시각이라, 자정이 가입 시각보다 앞서 **가입 당일이
+    // 통째로 빠졌다.** 어긋남의 크기가 실행 환경의 타임존에 달려 있어 UTC 러너에서는
+    // 드러나지 않았고, KST에서 첫 주 집계가 0이 되는 것으로 잡혔다.
+    // **셋 중 하나가 가입 당일이다.** 같은 날에 여러 건을 넣을 수는 없다 —
+    // `daily_questions`가 `publish_date`로 유일하고 답변도 질문당 하나다.
+    // 그래서 «당일이 빠지면 2건이 되어 3건 문턱을 못 넘는다»로 격리한다.
+    const before = await metrics.report(30);
+    const { memberId } = await agedUser(10);
+    for (const d of [10, 9, 8]) await answerOn(memberId, d);
+
+    const after = await metrics.report(30);
+
+    expect(after.habit.first_week.numerator).toBe(before.habit.first_week.numerator + 1);
+  });
+
   it('가입한 지 7일이 안 된 사용자는 판정하지 않는다', async () => {
     const before = await metrics.report(30);
     await agedUser(2);
