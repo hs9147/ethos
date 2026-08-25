@@ -148,8 +148,11 @@ export class MetricsService {
     const { rows: members } = await this.core.query<{
       community_member_id: string;
       created_at: Date;
+      signed_up_on: Date;
     }>(
-      `SELECT m.community_member_id, u.created_at
+      // `signed_up_on`을 함께 받는다. 답변 쪽이 `::date`이므로 **같은 방식으로
+      // 자른 값**이 있어야 창을 비교할 수 있다 — 아래 `signupDay` 참조.
+      `SELECT m.community_member_id, u.created_at, u.created_at::date AS signed_up_on
          FROM community_member_map m
          JOIN users u ON u.id = m.user_id
         WHERE u.deleted_at IS NULL`,
@@ -189,11 +192,27 @@ export class MetricsService {
       const signup = member.created_at.getTime();
       const dates = byMember.get(member.community_member_id) ?? [];
 
-      // 가입 후 7일이 지난 사용자만 판정 대상이다.
+      /**
+       * **창은 날짜로 잰다.** `answered_on`은 `::date`라 자정이고, 가입은 시각이다.
+       * 둘을 그대로 비교하면 **가입 당일에 낸 답변이 통째로 빠진다** — 자정이 가입
+       * 시각보다 앞서기 때문이다.
+       *
+       * 게다가 그 어긋남의 크기가 **실행 환경의 타임존에 달려 있었다.** pg는 세션
+       * 타임존(UTC)에서 날짜를 뽑고 드라이버는 그것을 **로컬 자정**으로 되살리므로,
+       * UTC 밖에서는 답변이 하루 가까이 앞당겨진다. CI가 UTC 러너라 이 결함이
+       * 드러나지 않았다 — KST에서 첫 주 집계가 0이 되는 것으로 실측했다.
+       *
+       * 가입도 `::date`로 받아 **양쪽을 같은 방식으로 자른다.** 어긋남이 양쪽에
+       * 똑같이 실리므로 상쇄된다.
+       */
+      const signupDay = member.signed_up_on.getTime();
+
+      // 판정 대상 여부는 종전대로 **시각**으로 본다 — «가입 후 7일이 지났는가»는
+      // 날짜가 아니라 경과 시간의 물음이고, 여기서 바꿀 이유가 없다.
       if (now - signup >= 7 * DAY) {
         week1Eligible += 1;
         const inFirstWeek = dates.filter(
-          (d) => d.getTime() >= signup && d.getTime() < signup + 7 * DAY,
+          (d) => d.getTime() >= signupDay && d.getTime() < signupDay + 7 * DAY,
         );
         if (inFirstWeek.length >= 3) week1Hit += 1;
       }
@@ -202,7 +221,7 @@ export class MetricsService {
       if (now - signup >= 30 * DAY) {
         day30Eligible += 1;
         const around30 = dates.filter(
-          (d) => d.getTime() >= signup + 23 * DAY && d.getTime() < signup + 30 * DAY,
+          (d) => d.getTime() >= signupDay + 23 * DAY && d.getTime() < signupDay + 30 * DAY,
         );
         if (around30.length >= 3) day30Hit += 1;
       }
