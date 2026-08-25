@@ -115,6 +115,30 @@ ETHOS_LLM=mock 으로 실 LLM 없이 완주
 > **`INFRA-5`의 첫 걸음은 콘솔이 아니라 이 확인이다**(총괄 §55). 값을 넣기 전에
 > **디스커버리 문서를 한 번 받아 보면 끝난다** — 자격증명이 필요 없는 공개 문서다.
 
+#### 2026-08-25 — 실측 확정, 어댑터 재작성
+
+총괄이 실측했다(§74) — `securetoken.google.com/cho-fam/.well-known/openid-configuration`에
+**`token_endpoint`가 없다.** 위 의심이 사실이었다.
+
+`oidc.provider.ts`를 다시 썼다. **인가 코드 교환(`exchange`)이 없어졌다** — Identity
+Platform은 클라이언트가 직접 로그인해 ID 토큰을 받고, 서버는 그 토큰을 검증만
+한다. `verify()`가 이제 `oidc.verifier.ts`의 `verifyBearer()`를 곧바로 부른다(이메일
+클레임만 더 본다). `clientSecret`·`redirectUri`는 쓰이지 않으므로 `OidcProviderConfig`·
+`auth.controller.ts`의 provider 조건에서 뺐다 — **필요한 값이 `OIDC_ISSUER`·
+`OIDC_CLIENT_ID` 둘로 준다.**
+
+| | 상태 |
+|---|---|
+| 대리 호출 토큰 검증 | ✅ `oidc.verifier.ts` — RS256 고정, 알고리즘 혼동·만료·`aud`·`iss` 거절 |
+| 로그인 어댑터 | ✅ `oidc.provider.ts` — ID 토큰 → 검증 → 신원(더는 인가 코드 교환이 없다) |
+| `(iss, sub)` → `user_id` | ✅ `identity_links`가 이미 그 모양이라 **스키마 변경이 없었다** |
+| **실 발급자와의 왕복** | ❌ 아직 없다 — 어댑터는 섰지만 실제 Identity Platform 로그인으로 확인하지 않았다 |
+
+**남은 것은 값 둘이다** — `OIDC_ISSUER`·`OIDC_CLIENT_ID`. 둘 다 있으면 로그인이
+발급자로 붙고, 하나라도 없으면 개발용 공급자로 떨어진다(그 공급자는 production에서
+생성이 거부된다). `.env.example`·`deploy/.env.deploy.example`·`deploy/docker-compose.yml`·
+`deploy/README.md`도 이 값 목록에 맞춰 고쳤다.
+
 ### E-7 — 구현됨. 완료 기준 1번은 경로 선택으로 충족된다
 
 **경로를 A(관리자 UI)로 확정했다**(§3.1 권고). 그래서 *"호출자가 chofam ANS 하나로

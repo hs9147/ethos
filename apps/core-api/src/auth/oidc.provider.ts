@@ -1,20 +1,29 @@
 /**
- * Dex 로그인 어댑터 (E-5).
+ * Identity Platform 로그인 어댑터 (`B5`).
  *
  * `identity-provider.ts`의 이음매에 끼운다 — ADR-0007이 열어 둔 자리다.
  *
- * **자체 사용자 테이블을 없애는 것이 아니다.** 발급자는 신원만 확인하고 계정은 각
- * 제품이 갖는다. `identity_links(provider, subject)`가 이미 `(iss, sub)`이므로
- * 스키마 변경 없이 이 어댑터만 끼우면 된다. **그래야 발급자를 바꿔도 `user_id`가
- * 그대로다** — 사용자가 0일 때가 가장 싸다.
+ * **종전(2026-08-20 이전)에는 Dex를 전제해 인가 코드(`authorization_code`)를
+ * `token_endpoint`에서 ID 토큰으로 교환했다.** `B5`가 Identity Platform으로 확정된
+ * 뒤 실측하니(`chofam/docs/work-orders.md` §74) **그 발급자에는 `token_endpoint`가
+ * 없다** — `securetoken.google.com/<project>`의 디스커버리 문서가 내는
+ * `response_types_supported`는 `id_token` 하나뿐이고, 인가 코드 흐름 자체가 없다.
  *
- * 대리 호출 검증(`oidc.verifier.ts`)과 다른 일을 한다. 그쪽은 **이미 받은 토큰**을
- * 검사하고 여기는 **인가 코드**를 토큰으로 바꾼다. 바꿔 받은 `id_token`을 검증할 때는
- * 그쪽을 그대로 쓴다 — 검증 규칙을 두 벌 두면 한쪽만 고쳐지는 날이 온다.
+ * **Identity Platform은 로그인을 서버가 아니라 클라이언트가 한다.** 브라우저의
+ * Firebase Auth SDK(`signInWithEmailAndPassword` 등)가 직접 로그인해 ID 토큰을
+ * 받고, 여기 넘기는 것은 **그 ID 토큰 자체**다 — 더는 "인가 코드"가 아니다.
+ * chofam 관리자 로그인(`functions/src/services/adminAuth.js`)이 이미 이 패턴이다.
  *
- * **`aud`가 다르다.** 대리 호출의 대상은 우리 서비스(`ethos`)이고, `id_token`의 대상은
- * **우리 클라이언트 등록(`client_id`)**이다. 같은 값으로 검사하면 남의 클라이언트에게
- * 발급된 토큰이 통과한다.
+ * **그래서 여기서 하는 일이 준다.** 인가 코드 교환(`exchange`)이 없어지고, 받은
+ * 토큰을 검증하는 일만 남는다 — 대리 호출 검증(`oidc.verifier.ts`)과 **같은 검증**이다.
+ * 다른 것은 이메일 클레임을 더 본다는 것뿐이다: 대리 경로는 이메일이 없어도 되지만
+ * (`VerifiedSubject`에 없다), 로그인은 계정 준비·회고 리마인드가 이메일을 쓰므로
+ * 발급자가 주지 않으면 진행할 수 없다.
+ *
+ * **`clientSecret`·`redirectUri`가 없다.** 서버가 코드를 교환하지 않으므로 둘 다
+ * 쓰이지 않는다 — `clientSecret`은 애초에 클라이언트에도 서버에도 있을 이유가
+ * 없어진다(공개 클라이언트). 프런트엔드의 리다이렉트 설정은 이 파일이 아니라
+ * Firebase 콘솔의 승인 도메인이 맡는다.
  */
 import { OidcBearerVerifier } from './oidc.verifier.js';
 import { ApiError } from '../common/errors.js';
@@ -22,9 +31,8 @@ import type { IdentityProvider, VerifiedIdentity } from './identity-provider.js'
 
 export interface OidcProviderConfig {
   issuer: string;
+  /** ID 토큰의 `aud`. Identity Platform에서는 프로젝트 ID다. */
   clientId: string;
-  clientSecret: string;
-  redirectUri: string;
   /** 테스트 이음매. 주지 않으면 전역 fetch를 쓴다. */
   fetchImpl?: typeof fetch;
 }
@@ -32,9 +40,8 @@ export interface OidcProviderConfig {
 export class OidcIdentityProvider implements IdentityProvider {
   readonly name: string;
   private readonly verifier: OidcBearerVerifier;
-  private tokenEndpoint: string | null = null;
 
-  constructor(private readonly config: OidcProviderConfig) {
+  constructor(config: OidcProviderConfig) {
     // 공급자 이름이 곧 `identity_links.provider`이고 그 값이 `iss`다.
     this.name = config.issuer;
     this.verifier = new OidcBearerVerifier({
@@ -44,54 +51,21 @@ export class OidcIdentityProvider implements IdentityProvider {
     });
   }
 
+  /**
+   * `code`라는 매개변수 이름은 `IdentityProvider` 인터페이스를 그대로 따른 것이고,
+   * 실려 오는 값은 이제 인가 코드가 아니라 **클라이언트가 이미 받은 ID 토큰**이다.
+   */
   async verify(code: string): Promise<VerifiedIdentity> {
-    const idToken = await this.exchange(code);
-    const { provider, subject } = await this.verifier.verifyBearer(idToken);
+    const { provider, subject } = await this.verifier.verifyBearer(code);
 
     // 이메일은 **로그인 시점에만** 온다(생태계 §4.3). 계정 준비와 회고 리마인드가
     // 이 값을 쓰므로, 발급자가 주지 않으면 로그인을 진행할 수 없다.
-    const email = claimsOf(idToken).email;
+    const email = claimsOf(code).email;
     if (typeof email !== 'string' || email === '') {
       throw new ApiError('UNAUTHENTICATED', '발급자가 이메일을 주지 않았습니다.');
     }
 
     return { provider, subject, email };
-  }
-
-  private async exchange(code: string): Promise<string> {
-    const doFetch = this.config.fetchImpl ?? fetch;
-
-    if (!this.tokenEndpoint) {
-      const discovery = await doFetch(
-        `${this.config.issuer.replace(/\/$/, '')}/.well-known/openid-configuration`,
-      );
-      if (!discovery.ok) throw new ApiError('UPSTREAM_UNAVAILABLE', '발급자 설정을 읽지 못했습니다.');
-      const document = (await discovery.json()) as { token_endpoint?: string };
-      if (!document.token_endpoint) {
-        throw new ApiError('UPSTREAM_UNAVAILABLE', '발급자 설정에 token_endpoint가 없습니다.');
-      }
-      this.tokenEndpoint = document.token_endpoint;
-    }
-
-    const response = await doFetch(this.tokenEndpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code,
-        redirect_uri: this.config.redirectUri,
-        client_id: this.config.clientId,
-        client_secret: this.config.clientSecret,
-      }).toString(),
-    });
-
-    // 코드가 틀렸거나 이미 쓰인 경우다. 사유를 구분해 주지 않는다.
-    if (!response.ok) throw new ApiError('UNAUTHENTICATED', '신원 확인에 실패했습니다.');
-
-    const token = (await response.json()) as { id_token?: string };
-    // `access_token`이 아니라 `id_token`을 본다 — 누구인지를 말하는 것은 이쪽이다.
-    if (!token.id_token) throw new ApiError('UNAUTHENTICATED', '신원 확인에 실패했습니다.');
-    return token.id_token;
   }
 }
 
