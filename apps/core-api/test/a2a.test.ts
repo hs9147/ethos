@@ -327,6 +327,11 @@ describe('원장 경계 (IR-9 ①)', () => {
     expect(asked.at(-1)).toMatchObject({
       url: 'https://society.test/ledger/refund',
       sessionId: task.id,
+      // **사유의 정본은 society다.** `/ledger/refund`가 `safety_halt`·
+      // `session_creation_failed` 밖을 400으로 거절한다. 이 단언이 없던 동안
+      // ethos는 `'safety halt refund'`(공백·다른 낱말)를 보내고 있었고,
+      // **로컬 원장은 자유 문자열이라 그 경로에서는 드러나지 않았다.**
+      reason: 'safety_halt',
     });
     // 로컬은 건드리지 않는다 — 애초에 빠진 적이 없다.
     expect(await credits.getBalance(who.userId)).toBe(beforeLocal);
