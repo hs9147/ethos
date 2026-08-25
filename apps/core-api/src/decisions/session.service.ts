@@ -9,7 +9,7 @@
  * DB 트리거가 거부한다.
  */
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ApiError } from '../common/errors.js';
 import { CoreDb } from '../db/db.service.js';
 import { FieldCrypto, FieldCryptoToken } from '../crypto/field-crypto.js';
@@ -29,6 +29,15 @@ import { EphemeralStoreToken, type EphemeralStore } from './ephemeral.buffer.js'
  * 그 자리가 `start()`다.
  */
 export type Payer = { kind: 'local' } | ({ kind: 'society' } & SocietyPayer);
+
+/**
+ * 환원 사유 — **society 원장의 열거가 정본이다.**
+ *
+ * `society`의 `/ledger/refund`가 이 둘 밖을 `400`으로 거절한다. 로컬 원장은 사유를
+ * 자유 문자열로 받으므로 **어긋나도 로컬 경로에서는 드러나지 않는다** — 그래서 형으로
+ * 묶는다. 값을 늘리려면 **society 쪽을 먼저 늘려야 한다.**
+ */
+export type RefundReason = 'safety_halt' | 'session_creation_failed';
 
 /** FSM의 시작 단계. 안전 확인이 언제나 첫 관문이다 (ADR-0004). */
 export const INITIAL_STAGE = 'safety_check';
@@ -58,6 +67,9 @@ export interface AnswerResult {
 
 @Injectable()
 export class SessionService {
+  /** 조용히 삼키면 안 되는 자리에만 쓴다 — 환원 실패는 돈이 남는 사고다. */
+  private readonly log = new Logger(SessionService.name);
+
   constructor(
     @Inject(CoreDb) private readonly db: CoreDb,
     @Inject(CreditService) private readonly credits: CreditService,
@@ -138,8 +150,17 @@ export class SessionService {
     } catch (err) {
       // 세션을 못 만들었으면 차감이 남아서는 안 된다. **차감한 원장으로 되돌린다** —
       // 세션 행이 없으니 여기서는 `payer`가 유일한 근거다.
-      await this.refundTo(this.ledgerOf(payer), userId, sessionId, 'session creation failed').catch(
-        () => undefined,
+      // 원래 오류(`err`)를 던지는 것은 그대로 둔다.
+      await this.refundTo(this.ledgerOf(payer), userId, sessionId, 'session_creation_failed').catch(
+        (refundErr: unknown) => {
+          // **삼키되 조용히 삼키지는 않는다.** 여기서 실패하면 차감이 남고, 그 사실을
+          // 아무도 모르는 것이 이 경로의 가장 나쁜 결말이다 — 사유가 어긋나 400이 나던
+          // 동안 정확히 그 상태였다.
+          this.log.error(
+            `세션 생성 실패 뒤 환원까지 실패했다 — 차감이 남아 있다 ` +
+              `(session=${sessionId}): ${String(refundErr)}`,
+          );
+        },
       );
       throw err;
     }
@@ -409,7 +430,7 @@ export class SessionService {
       session.payer,
       userId,
       sessionId,
-      'safety halt refund',
+      'safety_halt',
     );
     return { refunded_balance: balance };
   }
@@ -568,11 +589,19 @@ export class SessionService {
    * 않는다. 빠져나간 lot 그대로 되돌려야 만료일이 어긋나지 않고, 그 정보는 원장이 갖고 있다.
    * 잔액은 그때 여기서 알 수 없으므로 `0`이다 — **알지 못하는 값을 지어내지 않는다.**
    */
+  /**
+   * 환원 사유. **society 원장이 받는 두 값이 정본이다** (`society/src/server.ts`의
+   * `/ledger/refund`가 `safety_halt`·`session_creation_failed` 밖을 400으로 거절한다).
+   *
+   * **자유 문자열이었다가 실제로 깨졌다.** 로컬 원장은 사유를 그대로 받아 적으므로
+   * 어긋나도 드러나지 않았고, **society 원장(= A2A 경로)에서만 400이 났다.** 그 경로가
+   * 아직 안 돌아 조용히 남아 있었다 — 형으로 고정해 다시 갈리지 않게 한다.
+   */
   private async refundTo(
     ledger: 'local' | 'society',
     userId: string,
     sessionId: string,
-    reason: string,
+    reason: RefundReason,
   ): Promise<number> {
     if (ledger === 'local' || !this.society) {
       return this.credits.refundSession(userId, sessionId, reason);

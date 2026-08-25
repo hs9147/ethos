@@ -18,9 +18,15 @@
  *   차감 행을 찾아 **빠져나간 lot 그대로** 되돌려야 만료일이 어긋나지 않는다
  * - **멱등 키는 하나다.** `:index` 접미사는 lot 분할의 일부이고 그 분할은 society 사정이다
  *
- * > **전선 형태(경로·필드 이름·인증)는 아직 확인하지 못했다.** society 저장소를 읽을
- * > 권한이 이 세션에 없다. 아래는 위 의미 계약을 그대로 옮긴 **가정**이고, 틀리면
- * > 바뀌는 것은 이 파일의 본문 조립 한 곳이다.
+ * > ~~**전선 형태(경로·필드 이름·인증)는 아직 확인하지 못했다.**~~ **확인했다 (2026-08-25).**
+ * > society `src/server.ts`의 `/ledger/consume`·`/ledger/refund`와 대조했고 **경로와
+ * > 필드 이름은 맞았다.** 하나가 틀렸다 — **환원 사유**다.
+ * >
+ * > `/ledger/refund`는 `safety_halt`·`session_creation_failed` **둘만** 받고 나머지를
+ * > `400`으로 거절하는데, 이쪽은 `'safety halt refund'`·`'session creation failed'`를
+ * > 보내고 있었다. **로컬 원장은 사유를 자유 문자열로 받으므로 그 경로에서는 드러나지
+ * > 않았고**, society 원장(= A2A 경로)이 아직 안 돌아 조용히 남아 있었다.
+ * > `RefundReason` 형으로 고정했다 — 값을 늘리려면 society 쪽을 먼저 늘려야 한다.
  */
 import { ApiError } from '../common/errors.js';
 import type { SessionMode } from './credit.service.js';

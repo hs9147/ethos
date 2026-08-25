@@ -89,7 +89,7 @@ docker compose -f deploy/docker-compose.yml exec -T -e PGPASSWORD="$APP_DB_PASSW
 | `CHOFAM_MAIL_URL` | 비면 알려진 주소로 나간다. **production은 로그 채널로 떨어지지 않는다** — 로그만 남는 알림은 사용자에게 닿지 않는다 |
 | `CHOFAM_MAIL_API_KEY` | **기동 거부.** 키 없이는 메일 API가 모든 요청을 401로 거절한다 |
 | `LEGAL_HOLD_SECRET`·`EMAIL_HASH_SECRET` | 결제 보존·이메일 조회 경로가 동작하지 않는다 |
-| **`OIDC_ISSUER`·`OIDC_CLIENT_ID`** | **기동 거부.** 둘 중 하나라도 비면 `DevIdentityProvider`로 떨어지고, 그것은 `NODE_ENV=production`에서 생성 자체를 거부한다(`DevIdentityProvider must not be used in production`) — 개발용 신원 확인이 운영에 새지 않게 막은 것이다. `B5`(Identity Platform) 확정 뒤의 값: `OIDC_ISSUER=https://securetoken.google.com/<프로젝트>`. **2026-08-25부터 `OIDC_CLIENT_SECRET`·`OIDC_REDIRECT_URI`는 쓰이지 않는다** — Identity Platform은 서버가 아니라 클라이언트가 로그인하고, 서버는 ID 토큰을 검증만 한다(`oidc.provider.ts`) |
+| **`OIDC_ISSUER`·`OIDC_CLIENT_ID`** | **기동 거부.** 둘 중 하나라도 비면 `DevIdentityProvider`로 떨어지고, 그것은 `NODE_ENV=production`에서 생성 자체를 거부한다(`DevIdentityProvider must not be used in production`) — 개발용 신원 확인이 운영에 새지 않게 막은 것이다. `B5`(Identity Platform) 확정 뒤의 값: `OIDC_ISSUER=https://securetoken.google.com/<프로젝트>` · **`OIDC_CLIENT_ID=<프로젝트 ID>`**(⚠️ 클라이언트 이름이 아니다 — Firebase ID 토큰의 `aud`는 항상 프로젝트 ID이고, `ethos-web` 같은 이름을 적으면 **모든 로그인이 «대상이 다릅니다»로 튕긴다**). **2026-08-25부터 `OIDC_CLIENT_SECRET`·`OIDC_REDIRECT_URI`는 쓰이지 않는다** — Identity Platform은 서버가 아니라 클라이언트가 로그인하고, 서버는 ID 토큰을 검증만 한다(`oidc.provider.ts`) |
 | `A2A_BASE_URL` | **카드가 나가지 않는다** — 주소를 지어내 세워 두면 ANS 프로브가 `endpoint_unreachable`을 붙이므로 비워 두는 쪽이 기본이다(`agent-card.controller.ts`). 공개 오리진이 정해지면 `https://<오리진>/a2a`를 넣는다 |
 | `ETHOS_LLM=mock` | **기동 거부.** 목업 문장을 운영에 내보내지 않는다 |
 
