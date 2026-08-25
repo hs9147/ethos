@@ -20,18 +20,15 @@ export class AuthController {
   private readonly provider: IdentityProvider;
 
   constructor(@Inject(AuthService) private readonly auth: AuthService) {
-    // 발급자 설정이 있으면 Dex로, 없으면 로컬 공급자로 붙는다 (ADR-0007이 열어 둔 이음매).
-    // `DevIdentityProvider`는 production에서 생성 자체가 거부되므로, 설정을 빠뜨린 채
-    // 운영에 올라가면 **조용히 개발용 로그인으로 도는 대신 기동이 멈춘다.**
+    // 발급자 설정이 있으면 Identity Platform으로, 없으면 로컬 공급자로 붙는다
+    // (ADR-0007이 열어 둔 이음매). `DevIdentityProvider`는 production에서 생성
+    // 자체가 거부되므로, 설정을 빠뜨린 채 운영에 올라가면 **조용히 개발용
+    // 로그인으로 도는 대신 기동이 멈춘다.**
     const issuer = process.env.OIDC_ISSUER;
     const clientId = process.env.OIDC_CLIENT_ID;
-    const clientSecret = process.env.OIDC_CLIENT_SECRET;
-    const redirectUri = process.env.OIDC_REDIRECT_URI;
 
     this.provider =
-      issuer && clientId && clientSecret && redirectUri
-        ? new OidcIdentityProvider({ issuer, clientId, clientSecret, redirectUri })
-        : new DevIdentityProvider();
+      issuer && clientId ? new OidcIdentityProvider({ issuer, clientId }) : new DevIdentityProvider();
   }
 
   @Public()
