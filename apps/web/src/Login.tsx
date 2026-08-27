@@ -13,11 +13,13 @@
 import { useState } from 'react';
 import { api } from './api.js';
 import { messageFor } from './App.js';
-import { ChofamIdError, sendPasswordReset, signIn } from './chofam-id.js';
+import { ChofamIdError, hasChofamIssuer, sendPasswordReset, signIn } from './chofam-id.js';
 
 export function Login({ onLogin }: { onLogin: (userId: string) => void }) {
   // **폼을 나누지 않는다.** 화면을 둘로 두면 «어느 쪽이었지»가 생기고,
   // 실제로 다른 것은 부르는 함수 하나뿐이다. society의 로그인 셸과 같은 판단이다.
+  // 로컬에는 chofam 발급자가 없다 — 개발용 공급자가 이메일만 받는다.
+  const chofam = hasChofamIssuer();
   const [registering, setRegistering] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -72,7 +74,7 @@ export function Login({ onLogin }: { onLogin: (userId: string) => void }) {
           `autocomplete`는 그대로 `username`이다. 브라우저의 비밀번호 관리자가
           그 낱말로 짝을 찾으므로, 이름을 바꾼다고 이것까지 바꾸면 저장된 자격이 끊긴다.
         */}
-        <label htmlFor="email">cho-fam ID</label>
+        <label htmlFor="email">{chofam ? 'cho-fam ID' : '이메일 (로컬 개발용 공급자)'}</label>
         <input
           id="email"
           value={email}
@@ -82,31 +84,34 @@ export function Login({ onLogin }: { onLogin: (userId: string) => void }) {
           type="email"
           required
         />
-        <label htmlFor="password">비밀번호</label>
+        {chofam ? <label htmlFor="password">비밀번호</label> : null}
         <input
           id="password"
+          hidden={!chofam}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           type="password"
           // 등록에 `current-password`를 주면 브라우저가 저장을 제안하지 않는다
           autoComplete={registering ? 'new-password' : 'current-password'}
           minLength={6}
-          required
+          required={chofam}
         />
-        <button type="submit" disabled={busy || email.trim() === '' || password === ''}>
+        <button type="submit" disabled={busy || email.trim() === '' || (chofam && password === '')}>
           {registering ? '등록하고 시작하기' : '로그인'}
         </button>
       </form>
 
+      {chofam ? (
       <button type="button" onClick={() => { setRegistering(!registering); setNotice(null); }}>
         {registering ? '이미 계정이 있으신가요? 로그인' : '계정이 없으신가요? 등록하기'}
       </button>
+      ) : null}
 
       {/*
         **등록 중에는 내지 않는다.** 계정이 아직 없는 사람에게 «비밀번호를
         잊으셨나요»는 답할 수 없는 물음이다.
       */}
-      {registering ? null : (
+      {registering || !chofam ? null : (
         <button type="button" onClick={forgot} disabled={busy}>
           비밀번호를 잊으셨나요?
         </button>

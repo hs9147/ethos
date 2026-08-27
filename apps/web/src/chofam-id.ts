@@ -41,6 +41,20 @@ type FirebaseAuth = {
   signOut: (auth: unknown) => Promise<void>;
 };
 
+/**
+ * **로컬에는 chofam 발급자가 없다.**
+ *
+ * 배포는 OIDC 어댑터를 쓰지만, `OIDC_ISSUER`가 없는 로컬은 `DevIdentityProvider`가
+ * 서고 그것은 **이메일 문자열을 그대로 받는다**. 화면이 언제나 Firebase를
+ * 거치면 로컬 개발이 통째로 막힌다 — 그래서 화면도 같은 갈림을 안다.
+ *
+ * 판단 기준은 **오리진 하나**다. `cho-fam.com` 아래에서 열린 화면만 발급자가
+ * 있다고 본다. 빌드 플래그로 가르면 «어느 빌드였지»가 생기고, 잘못 빌드된
+ * 산출물이 배포에 올라가도 화면에는 아무 표시가 없다.
+ */
+export const hasChofamIssuer = (): boolean =>
+  typeof location !== 'undefined' && location.hostname.endsWith('cho-fam.com');
+
 let loading: Promise<FirebaseAuth> | undefined;
 
 /** 한 번만 받아 둔다. 두 번 부르면 Firebase가 앱 중복으로 던진다. */
@@ -78,6 +92,9 @@ export async function signIn(
   password: string,
   registering: boolean,
 ): Promise<string> {
+  // 로컬: 개발용 공급자가 이메일을 그대로 받는다. 비밀번호는 쓰이지 않는다.
+  if (!hasChofamIssuer()) return email.trim();
+
   const fb = await firebase();
   let idToken: string;
   try {
@@ -113,6 +130,9 @@ export async function signIn(
  * 답하면 이 자리가 «그 사람이 회원인가»를 묻는 조회창이 된다.
  */
 export async function sendPasswordReset(email: string): Promise<void> {
+  if (!hasChofamIssuer()) {
+    throw new ChofamIdError('로컬에서는 비밀번호가 쓰이지 않습니다.');
+  }
   const fb = await firebase();
   try {
     await fb.sendReset(fb.auth, email.trim());
