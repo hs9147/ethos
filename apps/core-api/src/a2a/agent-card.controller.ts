@@ -20,6 +20,13 @@ export const ANS_NAME = 'ethos.decision.v1';
 
 /** 규범적 어휘. 고정값이고 그 주소가 실제로 어휘를 서빙한다. */
 const ANS_VOCAB = 'https://cho-fam.com/ans/v1';
+/**
+ * 방에 낼 한 줄과, 들일 화면 조각 (chofam 카드 규격 §3.1).
+ *
+ * **`?tab=`다.** 이 화면의 단위는 탭이고, 방에는 그중
+ * 질문 자리만 필요하다 — 규격이 «부분»의 모양을 정하지 않은 것이 여기서 값을 한다.
+ */
+const SURFACE_VOCAB = 'https://cho-fam.com/channel-surface/v1';
 
 export interface AgentCard {
   protocolVersion: string;
@@ -30,7 +37,7 @@ export interface AgentCard {
   version: string;
   provider: { organization: string; url: string };
   capabilities: {
-    extensions: Array<{ uri: string; required: boolean; params: { name: string } }>;
+    extensions: Array<{ uri: string; required: boolean; params: Record<string, unknown> }>;
   };
   defaultInputModes: string[];
   defaultOutputModes: string[];
@@ -52,7 +59,21 @@ export function buildAgentCard(baseUrl: string): AgentCard {
     capabilities: {
       // 소유권 증명이 이 필드에 걸린다. required:false — ANS를 모르는 표준
       // 클라이언트도 이 카드를 쓸 수 있어야 한다.
-      extensions: [{ uri: ANS_VOCAB, required: false, params: { name: ANS_NAME } }],
+      extensions: [
+        { uri: ANS_VOCAB, required: false, params: { name: ANS_NAME } },
+        {
+          uri: SURFACE_VOCAB,
+          required: false,
+          params: {
+            // 오늘의 질문. **비로그인 열람 허용**이라 인증을 요구하지 않는다 —
+            // 명세의 유일한 예외이고, 그래서 방에 그대로 실린다.
+            path: '/v1/community/channel-surface',
+            // 이 저장소의 화면을 그대로 들인다. 사본을 따로 두면 한쪽을 고칠 때
+            // 다른 쪽이 조용히 낡는다
+            embed: [{ path: '/?tab=today', height: 420, name: '오늘의 질문' }],
+          },
+        },
+      ],
     },
     defaultInputModes: ['text/plain'],
     defaultOutputModes: ['text/plain'],

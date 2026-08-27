@@ -23,7 +23,15 @@ type Tab = 'today' | 'decide' | 'review' | 'memory' | 'data' | 'ops';
 export function App() {
   const [userId, setUserId] = useState<string | null>(null);
   const [checking, setChecking] = useState(true);
-  const [tab, setTab] = useState<Tab>('today');
+  /**
+   * **부분만 보인다.** `?tab=today`면 그 탭만 남기고 머리말·메뉴를 접는다 —
+   * society 방이 이 화면을 조각으로 들일 때 쓴다(카드 규격 §3.1 `embed`).
+   *
+   * **화면을 따로 만들지 않는다.** 두 벌이면 한쪽을 고칠 때 다른 쪽이 조용히
+   * 낡는다. 여기가 바뀌면 방에 보이는 것도 그대로 바뀐다.
+   */
+  const embedded = new URLSearchParams(location.search).get('tab');
+  const [tab, setTab] = useState<Tab>((embedded as Tab | null) ?? 'today');
   const [balance, setBalance] = useState<number | null>(null);
   const [operator, setOperator] = useState(false);
 
@@ -80,7 +88,9 @@ export function App() {
         <Login onLogin={setUserId} />
       ) : (
         <>
-          <nav>
+          {/* 방에 이미 메뉴가 있다 — 여기 또 두면 같은 일을 하는 곳이 둘이 되어
+              어느 쪽이 지금 자리인지 흐려진다 */}
+          <nav hidden={Boolean(embedded)}>
             <button aria-current={tab === 'today'} onClick={() => setTab('today')}>
               오늘의 질문
             </button>

@@ -36,6 +36,26 @@ export class CommunityController {
     return { question, answer_count: await this.community.answerCount(question.id) };
   }
 
+  /**
+   * 방에 낼 한 줄 (chofam 카드 규격 §3.1 `channel-surface/v1`).
+   *
+   * **`today`와 같은 자리를 읽는다.** 여기서 다른 말을 지어내면 화면과 방이 다른
+   * 것을 말하게 된다.
+   *
+   * **비어 있어도 200이다.** `today`가 `404`를 내는 것은 «오늘 것이 아직 없다»는
+   * 뜻이고 그것은 고장이 아니다 — 부르는 쪽이 그 둘을 가려야 하는데, 방에는 그
+   * 사실이 그대로 한 줄이 되면 된다.
+   */
+  @Public()
+  @Get('channel-surface')
+  async channelSurface() {
+    const question = await this.community.today();
+    return {
+      title: '오늘의 질문',
+      text: question?.question ?? '오늘의 질문이 아직 준비되지 않았습니다',
+    };
+  }
+
   @Post('answers')
   @RateLimit(LIMITS.communityAnswer)
   async write(@Auth() auth: AuthContext, @Body() body: unknown) {
