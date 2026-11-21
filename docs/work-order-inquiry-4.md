@@ -2,7 +2,7 @@
 
 > **성격:** 질의가 아니라 **실측 결과의 전달**이다. society 7차 질의(Q7-1)가 "G1을 실상대와 확인한 적이 없다"며 재실행을 청했고, 총괄이 통합 환경에서 실제 ethos를 상대로 돌려 아래를 확인했다.
 > **작성일:** 2026-08-11 · **대상:** `apps/core-api/src/a2a/a2a.service.ts` · `decisions/session.service.ts`
-> **관련:** [society 7차 답변 Q7-1·Q7-2](https://github.com/hs9147/society/blob/main/docs/work-order-answer-7.md)
+> **관련:** [society 7차 답변 Q7-1·Q7-2](https://github.com/hs9147/society-v26/blob/main/docs/work-order-answer-7.md)
 
 ---
 
