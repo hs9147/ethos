@@ -6,7 +6,7 @@
 | 출처 | 결정 |
 |---|---|
 | [chofam 1차 구현 계획](https://github.com/hs9147/chofam/blob/main/docs/implementation-plan-b-self-hosted.md) | **자체 서버 1차 운영.** ethos는 B 환경 구성원 |
-| [society 확정 결정서](https://github.com/hs9147/society-v26/blob/main/docs/society-confirmation.md) | ethos는 society C3 **자문 에이전트**. 소통은 **A2A** |
+| [society 확정 결정서](https://github.com/hs9147/society/blob/main/docs/society-confirmation.md) | ethos는 society C3 **자문 에이전트**. 소통은 **A2A** |
 | [chofam ANS·A2A 설계](https://github.com/hs9147/chofam/blob/main/docs/ans-a2a-design.md) | ANS 이름 `ethos.decision.v1`(안) |
 | [chofam 통합 구현 계획](https://github.com/hs9147/chofam/blob/main/docs/implementation-plan-build.md) | ethos 작업의 시점 |
 
